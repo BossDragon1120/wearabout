@@ -793,6 +793,9 @@ function viewShare(){
     <h2>Share your fit</h2>
     ${neverPosted()?`<div class="note">Your first post! Friends see your photo. Your score always stays private.</div>`:""}
     <canvas class="shareCanvas" id="shareCanvas" width="720" height="960" aria-label="Post preview"></canvas>
+    <div class="field"><label for="caption">${CAT_EMOJI[x.category]||""} ${esc(x.category)} · what are you up to? <span class="muted" style="font-weight:400">(optional)</span></label>
+      <input class="input" id="caption" maxlength="140" value="${esc(sh.caption)}" placeholder="Brunch with the girls, first day at the new job…" autocapitalize="sentences">
+      <p class="small muted">Friends see it above your photo.</p></div>
     ${S.chatReady?`<div class="chatpanel ${sh.chat?"on":""}">
       <label class="switchrow" for="chatOn"><span><b>💬 Up for a chat?</b><span class="small muted">Friends can text or call you for the next ${CHAT_HOURS} hours. Add a line about what's up, if you like.</span></span>
         <input type="checkbox" id="chatOn" class="switch" role="switch" ${sh.chat?"checked":""}></label>
@@ -812,7 +815,7 @@ function viewShare(){
         <textarea class="input" data-plug-i="${i}" data-field="review" maxlength="160" placeholder="Why you love it (optional)">${esc(p.review)}</textarea>
         <p class="small muted">Friends get a Shop it button that searches for ${esc([p.brand, it.label].filter(Boolean).join(" "))}.${plugCrop(it)?" They'll see this close-up too.":""}</p>`:""}</div>`; }).join(""):""}</div>`:""}
     </div>
-    <p class="small muted">Both are optional. Only mutual friends see your post. Your score stays private, and friends can only react with hearts.</p>
+    <p class="small muted">All optional. Only mutual friends see your post. Your score stays private, and friends can only react with hearts.</p>
     <button class="btn primary block" data-act="postShare" ${sh.posting?"disabled":""}>${sh.posting?"Posting…":"Post to friends"}</button>
   </div>`;
 }
@@ -860,7 +863,7 @@ async function postShare(){
         const same=pieces.findIndex(q=>q.label===g.label); if(same<0){ const ip=await copyCrop(crop,"plug"+i); if(ip) g.img=ip; } }),
     ]);
     plugs.forEach(g=>{ if(!g.img){ const q=pieces.find(q=>q.label===g.label); if(q&&q.img) g.img=q.img; } });
-    const { error } = await sb.from("posts").insert({id, fit_id:x.id, category:x.category, detail:"", caption:"", plugs, ...(pieces.length?{pieces}:{}), badges:(x.analysis&&x.analysis.badges)||[], image_path:path,
+    const { error } = await sb.from("posts").insert({id, fit_id:x.id, category:x.category, detail:"", caption:String(sh.caption||"").trim().slice(0,140), plugs, ...(pieces.length?{pieces}:{}), badges:(x.analysis&&x.analysis.badges)||[], image_path:path,
       ...(sh.chat?{chat_topic:topic, chat_until:new Date(Date.now()+CHAT_HOURS*3600e3).toISOString()}:{})});
     if(error) throw error;
     S.urls["posts:"+path]=URL.createObjectURL(blob);
