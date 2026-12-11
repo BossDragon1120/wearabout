@@ -654,6 +654,9 @@ async function startFlow(file){
     if(r.category){ f.guess=r.category; f.guessConf=r.confidence; if(!f.cat) f.cat=r.category; } else f.guessErr="Couldn't tell the occasion.";
   } catch(e){ f.guessErr=e.message; }
   f.guessing=false; if(S.flow===f && f.step==="occasion") render();
+  // Head start: when the occasion guess is confident, start scoring right away while you look over the occasion.
+  // If you keep it (most people do), the score is ready sooner; if you change the occasion or add details, it re-scores on Continue.
+  if(S.flow===f && f.step==="occasion" && f.cat && f.guess===f.cat && f.guessConf!=="low" && !f.analysis) runAnalysis(f);
 }
 function runStyle(){
   const f=S.flow;
