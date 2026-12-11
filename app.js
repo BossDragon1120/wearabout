@@ -329,7 +329,7 @@ function render(){
   renderTabs();
   const v=S.view;
   const prev=S.renderedView; S.renderedView=v+"|"+(S.flow?S.flow.step:"")+"|"+(S.fitId||"")+"|"+(S.itemId||"");
-  if(prev!==S.renderedView) { S.dimOpen=null; S.bloomOpen=false; }   // each fit's score opens with all notes closed
+  if(prev!==S.renderedView) S.dimOpen=null;   // each fit's score opens with all notes closed
   const html = v==="flow"?(S.flow&&S.flow.step==="result"?viewResult():viewFlow()) : v==="fit"?viewFit() : v==="share"?viewShare() : v==="feed"?viewFeed() : v==="saved"?viewSaved() : v==="friends"?viewFriends() : v==="profile"?viewProfile() : v==="reports"?viewReports() : v==="closet"?viewCloset() : v==="item"?viewItem() : viewHome();
   const sheets = consentSheet() + (v==="feed" ? reportSheet()+blockSheet()+answerSheet() : "");
   // A different screen starts fresh (so old open panels don't carry over); the same screen updates in place.
@@ -599,43 +599,20 @@ function viewResult(){
   return out;
 }
 // Score, badges, review, a one-line breakdown that expands, and the two recs.
-// The score as a rainbow ring: one colored segment per part of the look, fuller = stronger. Tap it (or a petal) for the details.
-const PETAL={occasion_fit:{c:"#7C5CE6",e:"🎯"},cohesion:{c:"#F0A43A",e:"🧩"},proportion:{c:"#2FB39B",e:"📐"},color:{c:"#EC5F8B",e:"🎨"},details:{c:"#4F8CEB",e:"✨"},goal:{c:"#E9C23B",e:"🏁"}};
-function bloomSvg(an, dims, score){
-  const n=dims.length||1, C=110, R=72, GAP=n>1?7:0, seg=360/n;
-  const pt=(deg,r)=>{ const t=(deg-90)*Math.PI/180; return [(C+Math.cos(t)*r).toFixed(1),(C+Math.sin(t)*r).toFixed(1)]; };
-  const arc=(a0,a1,r)=>{ const [x0,y0]=pt(a0,r),[x1,y1]=pt(a1,r); return `M${x0} ${y0}A${r} ${r} 0 ${a1-a0>180?1:0} 1 ${x1} ${y1}`; };
-  const parts=dims.map(([k],i)=>{ const d=an.dims[k], sc=Math.max(0,Math.min(10,Number(d.score)||0)), col=(PETAL[k]||{}).c||"#999";
-    const a0=i*seg+GAP/2, a1=(i+1)*seg-GAP/2, af=a0+(a1-a0)*Math.max(.06,sc/10), mid=(a0+a1)/2, [ex,ey]=pt(mid,R+30);
-    return `<g class="petal ${S.dimOpen===k&&S.bloomOpen?"on":""}" data-act="petal" data-k="${esc(k)}" style="--d:${i*90}ms">
-      <path d="${arc(a0,a1,R)}" stroke="${col}" stroke-opacity=".2" stroke-width="22" fill="none" stroke-linecap="round"/>
-      <path class="pg" d="${arc(a0,af,R)}" stroke="${col}" stroke-width="22" fill="none" stroke-linecap="round" pathLength="100"/>
-      <text x="${ex}" y="${ey}" text-anchor="middle" dominant-baseline="central" font-size="17">${(PETAL[k]||{}).e||""}</text></g>`; }).join("");
-  return `<button class="bloom ${S.bloomOpen?"open":""}" data-act="bloomOpen" aria-expanded="${!!S.bloomOpen}" aria-label="Style score ${fmtScore(score)} out of 10. ${S.bloomOpen?"Hide":"Show"} the details">
-    <svg viewBox="0 0 220 220" aria-hidden="true"><defs><linearGradient id="bgrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C5CE6"/><stop offset=".5" stop-color="#EC5F8B"/><stop offset="1" stop-color="#F0A43A"/></linearGradient></defs>${parts}
-      <circle cx="${C}" cy="${C}" r="${R-17}" class="bcore"/>
-      <text x="${C}" y="${C-4}" text-anchor="middle" dominant-baseline="central" class="bnum" fill="url(#bgrad)">${fmtScore(score)}</text>
-      <text x="${C}" y="${C+22}" text-anchor="middle" class="bof">out of 10</text></svg></button>`;
-}
 function scoreBlock(an, score, cat, fb, recAct){
   const dims=dimsFor(an.goal).filter(([k])=>an.dims[k]);
   const name=k=>k==="goal"?"Your goal":(dims.find(d=>d[0]===k)||[,k])[1];
   const best=dims.reduce((m,d)=>!m||an.dims[d[0]].score>an.dims[m].score?d[0]:m,null);
   const low=an.low&&an.dims[an.low]?an.low:null;
   const short=l=>({"Proportion & fit":"Proportion","Finishing details":"Details","Occasion fit":"Occasion"})[l]||l;
-  const open=!!S.bloomOpen;
-  return `<div class="bloomrow">
-      ${bloomSvg(an, dims, score)}
-      <div class="bloomside"><div class="small muted">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)}</div>
-        <div class="bloomkey">${dims.map(([k,label])=>`<button class="bk ${S.dimOpen===k&&open?"on":""}" data-act="petal" data-k="${esc(k)}" style="--pc:${PETAL[k]?.c||"#999"}"><i></i>${PETAL[k]?.e||""} ${esc(k==="goal"?"Goal":short(label))}</button>`).join("")}</div>
-        <div class="small muted">${open?"Only you see this.":"Tap the flower for the details · only you see this"}</div></div></div>
+  return `<div class="scoreRow"><div class="score">${fmtScore(score)}<small>/10</small></div><div class="small muted" style="padding-bottom:6px">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)}<br>Only you see this.</div></div>
     ${badgeChips(an.badges)}
     ${an.review?`<p class="review">${esc(an.review)}</p>`:""}
-    ${open?`<div class="bloomdetail">    <div class="dimswrap" role="list">
+    <div class="dimswrap" role="list">
       <div class="minibars">${dims.map(([k,label,w])=>{ const d=an.dims[k], open=S.dimOpen===k;
-        return `<div class="mbwrap ${open?"open":""}" role="listitem"><button class="mb ${k===low?"low":""}" data-act="dimOpen" data-k="${esc(k)}" aria-expanded="${open}"><span class="ml">${esc(k==="goal"?"Your goal":short(label))}</span><span class="mbar"><i style="width:${d.score*10}%;background:${(PETAL[k]||{}).c||""}"></i></span><span class="mv">${Number(d.score).toFixed(1)}</span><span class="mchev" aria-hidden="true">›</span></button>
+        return `<div class="mbwrap ${open?"open":""}" role="listitem"><button class="mb ${k===low?"low":""}" data-act="dimOpen" data-k="${esc(k)}" aria-expanded="${open}"><span class="ml">${esc(k==="goal"?"Your goal":short(label))}</span><span class="mbar"><i style="width:${d.score*10}%"></i></span><span class="mv">${Number(d.score).toFixed(1)}</span><span class="mchev" aria-hidden="true">›</span></button>
           ${open?`<div class="mnote"><p class="small">${esc(d.note||"No notes for this one.")}</p><span class="muted small">${k==="goal"?`Toward ${esc(an.goal)} · `:""}${d.of?`${d.passed} of ${d.of} stylist checks · `:""}${Math.round(w*100)}% of your score</span></div>`:""}</div>`; }).join("")}</div>
-      <div class="mfoot"><span class="small muted">${low?`Room to grow: <b>${esc(name(low))}</b>`:best?`Strongest: <b>${esc(name(best))}</b>`:""}</span>${S.dimOpen?"":`<span class="small muted">Tap one for notes</span>`}</div></div></div>`:""}
+      <div class="mfoot"><span class="small muted">${low?`Room to grow: <b>${esc(name(low))}</b>`:best?`Strongest: <b>${esc(name(best))}</b>`:""}</span>${S.dimOpen?"":`<span class="small muted">Tap one for notes</span>`}</div></div>
     <div class="stack" style="gap:12px"><h3>Level it up</h3>
       ${an.tweak?recCard("tweak","Tweak",an.tweak.title,an.tweak.detail,fb.tweak,recAct):""}
       ${an.buy?recCard("buy","Buy",an.buy.item,an.buy.why,fb.buy,recAct):an.buyOff?"":`<div class="rec"><span class="kind">Buy</span><b>No need to buy anything for this look!</b></div>`}
@@ -2277,8 +2254,6 @@ const ACT = {
   endChat:t=>endChat(t.dataset.id),
   // Score breakdown: open one category's note at a time; tap again to close.
   dimOpen:t=>{ const k=t.dataset.k; S.dimOpen=S.dimOpen===k?null:k; render(); },
-  bloomOpen:()=>{ S.bloomOpen=!S.bloomOpen; if(!S.bloomOpen) S.dimOpen=null; render(); },
-  petal:t=>{ const k=t.dataset.k; if(S.bloomOpen&&S.dimOpen===k){ S.dimOpen=null; } else { S.bloomOpen=true; S.dimOpen=k; } render(); },
   sharePieces:()=>{ const x=curFit(); S.share=null; S.view="fit"; S.fitBack=S.fitBack||"home"; render(); setTimeout(()=>document.querySelector(".items, [data-act=addItem]")?.scrollIntoView({behavior:"smooth",block:"center"}),100); },
   plugAsk:t=>{ const sh=S.share; if(!sh) return; sh.plugAsk=t.checked?"yes":"no"; if(sh.plugAsk!=="yes") sh.plugs={}; render(); },
   postOpen:t=>{ const o=S.postOpen, k=t.dataset.kind; S.postOpen=o&&o.id===t.dataset.id&&o.kind===k?null:{id:t.dataset.id,kind:k}; render();
