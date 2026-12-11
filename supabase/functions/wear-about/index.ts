@@ -399,6 +399,16 @@ async function handleNotify(admin: any, body: any) {
       const { data: p } = await admin.from("profiles").select("handle").eq("id", sender).maybeSingle();
       msg = { title: `${p?.handle || "A friend"} loves your ${label} 👀`, body: "Tap to tell them where it's from.", url: `./?go=feed&post=${post.id}` };
     }
+  } else if (body.table === "comments" && rec.id) {
+    // A friend commented on your look: tell the poster (never for your own comments).
+    const { data: c } = await admin.from("comments").select("id,post_id,user_id,body,created_at").eq("id", rec.id).maybeSingle();
+    if (!c || !recent(c.created_at)) return json(200, { ok: true });
+    const { data: post } = await admin.from("posts").select("id,user_id").eq("id", c.post_id).maybeSingle();
+    if (!post || post.user_id === c.user_id) return json(200, { ok: true });
+    sender = c.user_id; recipients = [post.user_id]; kind = "comment";
+    const { data: p } = await admin.from("profiles").select("handle").eq("id", sender).maybeSingle();
+    const text = String(c.body || "").trim();
+    msg = { title: `${p?.handle || "A friend"} commented on your fit 💬`, body: text.length > 80 ? text.slice(0, 77) + "…" : text, url: `./?go=feed&post=${post.id}` };
   } else if (body.table === "reports" && rec.id) {
     // A new report: tell every moderator right away (no daily limit, no off switch).
     const { data: r } = await admin.from("reports").select("id,reason,created_at").eq("id", rec.id).maybeSingle();
@@ -415,7 +425,7 @@ async function handleNotify(admin: any, body: any) {
 
   if (!recipients.length) return json(200, { ok: true });
   // Respect each person's switches.
-  // Asks and answers follow the "Friend posts" switch.
+  // Asks, answers and comments follow the "Friend posts" switch.
   const prefCol = kind === "friend" ? "notify_friends" : "notify_posts";
   const { data: prefs } = await admin.from("user_settings").select(`user_id,${prefCol}`).in("user_id", recipients);
   const off = new Set((prefs ?? []).filter((r: Record<string, unknown>) => r[prefCol] === false).map((r: { user_id: string }) => r.user_id));

@@ -705,3 +705,45 @@ button.mb{width:100%;border:0;background:none;font:inherit;color:inherit;text-al
 /* Adding a fit: keep the occasion screen steady while the guess arrives, and the chips in view on smaller phones */
 .guessline{min-height:1.45em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .photowrap .photo{max-height:46vh}
+/* Comments on a look */
+.compeek{display:flex;flex-direction:column;gap:2px;margin-top:4px;cursor:pointer}
+.com p{margin:0;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.compeek .com p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.comp{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:14px;background:var(--chip)}
+.comlist{display:flex;flex-direction:column;gap:10px;max-height:300px;overflow:auto}
+.comp .com{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}
+.comp .com p{flex:1 1 100%}
+.comp .com .link{padding:0;font-size:12px;color:var(--muted);text-decoration:none}
+.com.pending{opacity:.55}
+.comform{display:flex;gap:8px;align-items:center}
+.comform .input{flex:1;min-width:0;height:40px;background:var(--surface)}
+/* Style score as a flower */
+.bloomrow{display:flex;align-items:center;gap:12px}
+.bloom{flex:none;width:168px;height:168px;padding:0;border:0;background:none;cursor:pointer;border-radius:50%;-webkit-tap-highlight-color:transparent}
+.bloom svg{width:100%;height:100%;overflow:visible}
+.bloom .petal{cursor:pointer}
+.bloom .grow{transform-box:view-box;transform-origin:110px 110px;animation:bloom .7s cubic-bezier(.2,1.4,.4,1) both;animation-delay:var(--d)}
+.bloom .petal .pg{transition:filter .15s}
+.bloom .petal.on .pg{filter:drop-shadow(0 0 4px rgba(0,0,0,.25)) brightness(1.08)}
+.bloom .bcore{fill:var(--surface);stroke:var(--line);stroke-width:1}
+.bloom .bnum{font-family:var(--display);font-weight:800;font-size:28px;fill:var(--ink)}
+.bloom .bof{font-size:11px;font-weight:600;fill:var(--muted)}
+.bloom:active svg{transform:scale(.97)}
+@keyframes bloom{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:none}}
+.bloomside{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.bloomkey{display:flex;flex-wrap:wrap;gap:4px 6px}
+.bk{display:inline-flex;align-items:center;gap:4px;border:0;background:var(--chip);color:var(--ink);font:inherit;font-size:12px;font-weight:600;padding:4px 8px 4px 6px;border-radius:999px;cursor:pointer}
+.bk i{width:8px;height:8px;border-radius:50%;background:var(--pc)}
+.bk.on{background:var(--pc);color:#fff}
+.bloomdetail{animation:pop .16s ease-out}
+@media (prefers-reduced-motion:reduce){.bloom .grow,.bloomdetail{animation:none}}
+/* "Remember this?" card from the archives */
+.throwback{position:relative;margin-bottom:14px;border-radius:18px;background:linear-gradient(135deg,var(--accent-soft),var(--gold-soft));touch-action:pan-y;transition:transform .2s,opacity .2s;animation:pop .3s ease-out}
+.tb-open{display:flex;align-items:center;gap:14px;width:100%;padding:12px 44px 12px 12px;border:0;background:none;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
+.tb-open img{flex:none;width:76px;height:96px;object-fit:cover;border-radius:12px;transform:rotate(-3deg);box-shadow:0 6px 14px rgba(0,0,0,.18);border:3px solid var(--surface)}
+.tb-body{display:flex;flex-direction:column;gap:3px;min-width:0}
+.tb-kick{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+.tb-body b{font-family:var(--display);font-size:18px;line-height:1.2}
+.tb-x{position:absolute;top:6px;right:6px}
+.tb-hint{position:absolute;right:14px;bottom:8px;font-size:11px}
+@media (hover:hover){.tb-hint{display:none}}

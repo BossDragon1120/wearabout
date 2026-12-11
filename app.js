@@ -52,6 +52,7 @@ const ICON = {
   star:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8Z"/></svg>',
   feed:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="3" width="16" height="12" rx="2"/><path d="M4 19h16M4 22h10" stroke-linecap="round"/></svg>',
   people:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.7"/><path d="M17 14.5c2.4 0 4.1 1.5 4.5 4.5"/></svg>',
+  bubble:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 11.5c0 4.1-3.6 7.5-8 7.5-1.2 0-2.3-.2-3.3-.6L4 20l1.3-3.7A7.2 7.2 0 0 1 4 11.5C4 7.4 7.6 4 12 4s8 3.4 8 7.5Z"/></svg>',
   heart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20Z"/></svg>',
   heartFill:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20Z"/></svg>',
   chat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.1A8 8 0 1 1 20 12Z"/></svg>',
@@ -221,12 +222,15 @@ async function loadSocial(){
   const ids=[...new Set([...S.out,...S.inc])];   // re-read names and photos each time, since friends can change them
   const list=posts||[];
   const chatters=[...new Set(list.filter(p=>chatOpen(p)&&p.user_id!==S.uid).map(p=>p.user_id))];
-  const [pr, h, , ct] = await Promise.all([
+  const [pr, h, , ct, cm] = await Promise.all([
     ids.length ? sb.from("profiles").select((S.avatarReady?"id,handle,avatar_path":"id,handle")+(S.asksReady?",allow_asks":"")).in("id",ids) : {data:[]},
     list.length ? sb.from("hearts").select("post_id,user_id").in("post_id",list.map(p=>p.id)) : {data:[]},
     signUrls("posts", list.flatMap(p=>[p.image_path, ...(p.plugs||[]).map(g=>g.img).filter(Boolean), ...(p.pieces||[]).map(g=>g.img).filter(Boolean)])),
     chatters.length ? sb.from("contacts").select("user_id,phone").in("user_id",chatters) : {data:[]},
+    list.length ? sb.from("comments").select("id,post_id,user_id,body,created_at").in("post_id",list.map(p=>p.id)).order("created_at",{ascending:true}).limit(1000) : {data:[]},
   ]);
+  // Comments on looks (until 014 is run, the feature stays hidden).
+  S.commentsReady=!(cm&&cm.error); S.comments={}; (cm&&cm.data||[]).forEach(c=>(S.comments[c.post_id]||(S.comments[c.post_id]=[])).push(c));
   S.phones={}; (ct&&ct.data||[]).forEach(x=>S.phones[x.user_id]=x.phone);
   (pr.data||[]).forEach(p=>S.people[p.id]=p);
   if(S.avatarReady) await signUrls("avatars", Object.values(S.people).map(p=>p.avatar_path).filter(Boolean));
@@ -325,7 +329,7 @@ function render(){
   renderTabs();
   const v=S.view;
   const prev=S.renderedView; S.renderedView=v+"|"+(S.flow?S.flow.step:"")+"|"+(S.fitId||"")+"|"+(S.itemId||"");
-  if(prev!==S.renderedView) S.dimOpen=null;   // each fit's score opens with all notes closed
+  if(prev!==S.renderedView) { S.dimOpen=null; S.bloomOpen=false; }   // each fit's score opens with all notes closed
   const html = v==="flow"?(S.flow&&S.flow.step==="result"?viewResult():viewFlow()) : v==="fit"?viewFit() : v==="share"?viewShare() : v==="feed"?viewFeed() : v==="saved"?viewSaved() : v==="friends"?viewFriends() : v==="profile"?viewProfile() : v==="reports"?viewReports() : v==="closet"?viewCloset() : v==="item"?viewItem() : viewHome();
   const sheets = consentSheet() + (v==="feed" ? reportSheet()+blockSheet()+answerSheet() : "");
   // A different screen starts fresh (so old open panels don't carry over); the same screen updates in place.
@@ -479,6 +483,42 @@ function firstPostCard(){
   return `<div class="nudge"><span class="nudge-text"><b>${esc(firstPostLine())}</b><span class="small muted">One tap to share. Your score always stays private.</span></span>
     <button class="btn sm primary" data-act="shareLatest">Share it</button><button class="iconbtn" data-act="dismissNudge" aria-label="Not now">${ICON.x}</button></div>`;
 }
+/* --- "Remember this?": a great look from the archives, once a day, before you add today's --- */
+const TB_KEY = () => "wa_throwback_"+S.uid;
+const dayNum = (d=new Date()) => Math.floor((d.getTime() - d.getTimezoneOffset()*6e4) / 864e5);
+function throwbackFit(){
+  if(!S.loaded || !S.fits.length) return null;
+  try { if(Number(localStorage.getItem(TB_KEY()))===dayNum()) return null; } catch {}
+  const now=Date.now(), great=S.fits.filter(x=>(x.score??0)>=BEST && x.thumb_path);
+  let pool=great.filter(x=>now-new Date(x.created_at)>14*864e5);
+  if(!pool.length) pool=great.filter(x=>now-new Date(x.created_at)>3*864e5);
+  if(!pool.length) return null;
+  // "On this day" if there is one (same date in an earlier month), otherwise a different one each day.
+  const today=new Date().getDate(), same=pool.filter(x=>new Date(x.created_at).getDate()===today);
+  const list=same.length?same:pool;
+  return list[dayNum()%list.length];
+}
+function agoLong(ts){ const d=Math.round((Date.now()-new Date(ts))/864e5);
+  if(d<14) return d+" days ago"; if(d<60) return Math.round(d/7)+" weeks ago"; if(d<365) { const m=Math.round(d/30.4); return m+" month"+(m>1?"s":"")+" ago"; }
+  const y=Math.round(d/365); return y+" year"+(y>1?"s":"")+" ago"; }
+const TB_LINES=["Remember this look?","Still thinking about this one","This one was a moment","A fit worth repeating?"];
+function throwbackCard(st){
+  if(st.loggedToday) return "";
+  const x=throwbackFit(); if(!x) return "";
+  const line=TB_LINES[dayNum()%TB_LINES.length], d=new Date(x.created_at), onThisDay=d.getDate()===new Date().getDate();
+  return `<div class="throwback" data-key="tb-${esc(x.id)}" data-id="${esc(x.id)}">
+    <button class="tb-open" data-act="tbOpen" data-id="${esc(x.id)}" aria-label="Open this fit from ${esc(longDate(x.created_at))}">
+      <img src="${esc(url("fits",x.thumb_path))}" alt="">
+      <span class="tb-body"><span class="tb-kick">📼 From the archives</span><b>${esc(line)}</b>
+        <span class="small muted">${esc(onThisDay?agoLong(x.created_at)+" today":agoLong(x.created_at))} · ${CAT_EMOJI[x.category]||""} ${esc(x.category)} · ⭐ ${fmtScore(x.score)}</span></span></button>
+    <button class="iconbtn tb-x" data-act="tbDismiss" aria-label="Dismiss">${ICON.x}</button>
+    <span class="tb-hint small muted" aria-hidden="true">swipe aside ›</span></div>`;
+}
+function dismissThrowback(el){
+  try { localStorage.setItem(TB_KEY(), String(dayNum())); } catch {}
+  if(el){ el.style.transition="transform .25s ease-in, opacity .25s"; el.style.transform=`translateX(${(el._dx||0)<0?-110:110}%)`; el.style.opacity="0"; setTimeout(render,240); }
+  else render();
+}
 function viewHome(){
   const st=streakInfo(), f=S.filter;
   const flash = S.homeFlash && Date.now()<S.homeFlash.until ? S.homeFlash.text : null;
@@ -492,7 +532,7 @@ function viewHome(){
   const nudge = S.loaded && S.fits.length && mutual().length && neverPosted() && !S.nudgeDismissed;
   // Right after a save, let the save message have the moment; the nudge shows next time you're here.
   const offer = S.shareOffer && S.fits.find(x=>x.id===S.shareOffer);
-  let out=`${installBanner()}<div class="logbanner hero ${flash?"flash":""} ${st.loggedToday?"done":""} ${st.unknown?"pending":""}" id="logHero">
+  let out=`${installBanner()}${throwbackCard(st)}<div class="logbanner hero ${flash?"flash":""} ${st.loggedToday?"done":""} ${st.unknown?"pending":""}" id="logHero">
       <span class="hero-kicker">${kicker}</span>
       <b class="hero-title">${headline}</b>
       <span class="lb-sub">${sub}</span>
@@ -559,20 +599,43 @@ function viewResult(){
   return out;
 }
 // Score, badges, review, a one-line breakdown that expands, and the two recs.
+// The score as a flower: one petal per part of the look, longer = stronger. Tap it (or a petal) for the details.
+const PETAL={occasion_fit:{c:"#7C5CE6",e:"🎯"},cohesion:{c:"#F0A43A",e:"🧩"},proportion:{c:"#2FB39B",e:"📐"},color:{c:"#EC5F8B",e:"🎨"},details:{c:"#4F8CEB",e:"✨"},goal:{c:"#E9C23B",e:"🏁"}};
+function bloomSvg(an, dims, score){
+  const n=dims.length||1, C=110, R0=30, RMAX=80;
+  const petal=(r,w)=>`M0 0C${w} ${-r*.3} ${w*1.05} ${-r*.82} 0 ${-r}C${-w*1.05} ${-r*.82} ${-w} ${-r*.3} 0 0Z`;
+  const w=Math.min(30, 150/n);
+  const parts=dims.map(([k],i)=>{ const d=an.dims[k], a=i*360/n, sc=Math.max(0,Math.min(10,Number(d.score)||0)), r=R0+8+(RMAX-R0)*Math.max(.08,(sc-3)/7), col=(PETAL[k]||{}).c||"#999";
+    const rad=(a-90)*Math.PI/180, ex=C+Math.cos(rad)*(RMAX+20), ey=C+Math.sin(rad)*(RMAX+20);
+    return `<g class="petal ${S.dimOpen===k&&S.bloomOpen?"on":""}" data-act="petal" data-k="${esc(k)}" style="--d:${i*70}ms">
+      <path d="${petal(RMAX+8,w)}" transform="translate(${C} ${C}) rotate(${a})" fill="${col}" opacity=".13"/>
+      <g class="grow"><path class="pg" d="${petal(r,w)}" transform="translate(${C} ${C}) rotate(${a})" fill="${col}"/></g>
+      <text x="${ex.toFixed(1)}" y="${ey.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="17">${(PETAL[k]||{}).e||""}</text></g>`; }).join("");
+  return `<button class="bloom ${S.bloomOpen?"open":""}" data-act="bloomOpen" aria-expanded="${!!S.bloomOpen}" aria-label="Style score ${fmtScore(score)} out of 10. ${S.bloomOpen?"Hide":"Show"} the details">
+    <svg viewBox="0 0 220 220" aria-hidden="true">${parts}
+      <circle cx="${C}" cy="${C}" r="${R0+4}" class="bcore"/>
+      <text x="${C}" y="${C-2}" text-anchor="middle" dominant-baseline="central" class="bnum">${fmtScore(score)}</text>
+      <text x="${C}" y="${C+20}" text-anchor="middle" class="bof">/10</text></svg></button>`;
+}
 function scoreBlock(an, score, cat, fb, recAct){
   const dims=dimsFor(an.goal).filter(([k])=>an.dims[k]);
   const name=k=>k==="goal"?"Your goal":(dims.find(d=>d[0]===k)||[,k])[1];
   const best=dims.reduce((m,d)=>!m||an.dims[d[0]].score>an.dims[m].score?d[0]:m,null);
   const low=an.low&&an.dims[an.low]?an.low:null;
   const short=l=>({"Proportion & fit":"Proportion","Finishing details":"Details","Occasion fit":"Occasion"})[l]||l;
-  return `<div class="scoreRow"><div class="score">${fmtScore(score)}<small>/10</small></div><div class="small muted" style="padding-bottom:6px">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)}<br>Only you see this.</div></div>
+  const open=!!S.bloomOpen;
+  return `<div class="bloomrow">
+      ${bloomSvg(an, dims, score)}
+      <div class="bloomside"><div class="small muted">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)}</div>
+        <div class="bloomkey">${dims.map(([k,label])=>`<button class="bk ${S.dimOpen===k&&open?"on":""}" data-act="petal" data-k="${esc(k)}" style="--pc:${PETAL[k]?.c||"#999"}"><i></i>${PETAL[k]?.e||""} ${esc(k==="goal"?"Goal":short(label))}</button>`).join("")}</div>
+        <div class="small muted">${open?"Only you see this.":"Tap the flower for the details · only you see this"}</div></div></div>
     ${badgeChips(an.badges)}
     ${an.review?`<p class="review">${esc(an.review)}</p>`:""}
-    <div class="dimswrap" role="list">
+    ${open?`<div class="bloomdetail">    <div class="dimswrap" role="list">
       <div class="minibars">${dims.map(([k,label,w])=>{ const d=an.dims[k], open=S.dimOpen===k;
-        return `<div class="mbwrap ${open?"open":""}" role="listitem"><button class="mb ${k===low?"low":""}" data-act="dimOpen" data-k="${esc(k)}" aria-expanded="${open}"><span class="ml">${esc(k==="goal"?"Your goal":short(label))}</span><span class="mbar"><i style="width:${d.score*10}%"></i></span><span class="mv">${Number(d.score).toFixed(1)}</span><span class="mchev" aria-hidden="true">›</span></button>
+        return `<div class="mbwrap ${open?"open":""}" role="listitem"><button class="mb ${k===low?"low":""}" data-act="dimOpen" data-k="${esc(k)}" aria-expanded="${open}"><span class="ml">${esc(k==="goal"?"Your goal":short(label))}</span><span class="mbar"><i style="width:${d.score*10}%;background:${(PETAL[k]||{}).c||""}"></i></span><span class="mv">${Number(d.score).toFixed(1)}</span><span class="mchev" aria-hidden="true">›</span></button>
           ${open?`<div class="mnote"><p class="small">${esc(d.note||"No notes for this one.")}</p><span class="muted small">${k==="goal"?`Toward ${esc(an.goal)} · `:""}${d.of?`${d.passed} of ${d.of} stylist checks · `:""}${Math.round(w*100)}% of your score</span></div>`:""}</div>`; }).join("")}</div>
-      <div class="mfoot"><span class="small muted">${low?`Room to grow: <b>${esc(name(low))}</b>`:best?`Strongest: <b>${esc(name(best))}</b>`:""}</span>${S.dimOpen?"":`<span class="small muted">Tap one for notes</span>`}</div></div>
+      <div class="mfoot"><span class="small muted">${low?`Room to grow: <b>${esc(name(low))}</b>`:best?`Strongest: <b>${esc(name(best))}</b>`:""}</span>${S.dimOpen?"":`<span class="small muted">Tap one for notes</span>`}</div></div></div>`:""}
     <div class="stack" style="gap:12px"><h3>Level it up</h3>
       ${an.tweak?recCard("tweak","Tweak",an.tweak.title,an.tweak.detail,fb.tweak,recAct):""}
       ${an.buy?recCard("buy","Buy",an.buy.item,an.buy.why,fb.buy,recAct):an.buyOff?"":`<div class="rec"><span class="kind">Buy</span><b>No need to buy anything for this look!</b></div>`}
@@ -917,13 +980,49 @@ function postActions(p,h){
   }
   if(open==="fav"&&fav) panel=`<div class="ppanel">${lovesRow(p)}</div>`;
   if(open==="pieces"&&pieces.length) panel=piecesPanel(p);
+  if(open==="comments"&&S.commentsReady) panel=commentsPanel(p);
+  else if(S.commentsReady&&!panel) panel=commentPeek(p);
   if(open==="more") panel=mine?`<div class="ppanel morep"><button class="link small danger" data-act="removePost" data-id="${id}">Remove post</button></div>`
     :`<div class="ppanel morep"><button class="link small" data-act="reportPost" data-id="${id}">Report post</button><button class="link small danger" data-act="blockAsk" data-id="${esc(p.user_id)}">Block ${esc(displayName(p.user_id))}</button></div>`;
   return `<div class="pacts">
       <button class="pbtn heartbtn ${h.mine?"on":""}" data-act="heart" data-id="${id}" aria-pressed="${h.mine}" aria-label="${h.mine?"Unheart":"Heart"} this fit">${h.mine?ICON.heartFill:ICON.heart}${h.count?`<span>${h.count}</span>`:""}</button>
+      ${S.commentsReady?commentBtn(p,open):""}
       ${chat?pill("chat","chatpill",`<span class="pp-ic" aria-hidden="true">💬</span><span class="pp-t">${esc(p.chat_topic)}</span>`,mine?"Your chat invitation":"Chat: "+p.chat_topic):""}
       ${fav?pill("fav","favpill",`${favImg?`<img src="${esc(favImg)}" alt="">`:`<span class="pp-ic" aria-hidden="true">💛</span>`}<span class="pp-t">Fave</span>`,"Favorite piece: "+favName):""}
       <span class="spacer"></span>${pieces.length?`<button class="pbtn piecesbtn ${open==="pieces"?"open":""} ${waiting?"lit":""}" data-act="postOpen" data-id="${id}" data-kind="pieces" aria-expanded="${open==="pieces"}" aria-label="${mine?(waiting?waiting+" friends asked about your pieces":"Pieces in this outfit"):"Love a piece? See the pieces"}"><span aria-hidden="true">👀</span>${waiting?`<span class="pcount">${waiting}</span>`:""}</button>`:""}${btn("more",ICON.more,"More options",false)}</div>${panel}`;
+}
+/* --- Comments on a look --- */
+const commentsOn = id => (S.comments&&S.comments[id])||[];
+function commentBtn(p,open){
+  const n=commentsOn(p.id).length, id=esc(p.id);
+  return `<button class="pbtn combtn ${open==="comments"?"open":""}" data-act="postOpen" data-id="${id}" data-kind="comments" aria-expanded="${open==="comments"}" aria-label="${n?n+" comment"+(n>1?"s":""):"Comment"}">${ICON.bubble}${n?`<span>${n}</span>`:""}</button>`;
+}
+const canDelComment = (p,c) => c.user_id===S.uid || p.user_id===S.uid;
+const comLine = (p,c,full) => `<div class="com ${c._pending?"pending":""}"><p><b>${esc(displayName(c.user_id))}</b> ${esc(c.body)}</p>${full?`<span class="small muted">${esc(ago(c.created_at))}</span>${canDelComment(p,c)&&!c._pending?`<button class="link small muted" data-act="comDel" data-id="${esc(String(c.id))}" data-post="${esc(p.id)}" aria-label="Delete comment">Delete</button>`:""}`:""}</div>`;
+// Under the post, the two newest comments; tap to see them all and add yours.
+function commentPeek(p){
+  const list=commentsOn(p.id); if(!list.length) return "";
+  return `<div class="compeek" data-act="postOpen" data-id="${esc(p.id)}" data-kind="comments" role="button">
+    ${list.length>2?`<span class="small muted">View all ${list.length} comments</span>`:""}${list.slice(-2).map(c=>comLine(p,c,false)).join("")}</div>`;
+}
+function commentsPanel(p){
+  const list=commentsOn(p.id), draft=(S.comDraft&&S.comDraft[p.id])||"", mine=p.user_id===S.uid;
+  return `<div class="ppanel comp">
+    ${list.length?`<div class="comlist">${list.map(c=>comLine(p,c,true)).join("")}</div>`:`<p class="small muted">${mine?"No comments yet. Your friends can say something nice here.":"Be the first to say something nice 💛"}</p>`}
+    <div class="comform"><input class="input" id="commentIn" data-post="${esc(p.id)}" maxlength="300" value="${esc(draft)}" placeholder="${mine?"Reply to your friends…":"Add a comment…"}" autocomplete="off" enterkeyhint="send" autocapitalize="sentences">
+    <button class="btn sm primary" data-act="comSend" data-post="${esc(p.id)}" ${draft.trim()?"":"disabled"}>Post</button></div></div>`;
+}
+async function sendComment(postId){
+  const body=String((S.comDraft&&S.comDraft[postId])||"").trim().slice(0,300); if(!body) return;
+  const tmp={id:"tmp"+Date.now(), post_id:postId, user_id:S.uid, body, created_at:new Date().toISOString(), _pending:true};
+  (S.comments[postId]||(S.comments[postId]=[])).push(tmp); S.comDraft[postId]=""; render();
+  { const inp=$("#commentIn"); if(inp) inp.value=""; }
+  const { data, error } = await sb.from("comments").insert({post_id:postId, body}).select("id,post_id,user_id,body,created_at").single();
+  const arr=S.comments[postId]||[], i=arr.indexOf(tmp);
+  if(error||!data){ console.error(error); if(i>=0) arr.splice(i,1); S.comDraft[postId]=body; toast("Couldn't post your comment. Try again."); }
+  else if(i>=0) arr[i]={...tmp, ...data, _pending:false};
+  render();
+  const inp=$("#commentIn"); if(inp){ inp.value=S.comDraft[postId]||""; const b=inp.parentElement.querySelector("button"); if(b) b.disabled=!inp.value.trim(); }
 }
 /* --- "Love this piece?": ask a friend where a piece is from --- */
 const asksFor = (postId,piece) => (S.asks||[]).filter(a=>a.post_id===postId&&(piece===undefined||a.piece===piece));
@@ -2044,6 +2143,15 @@ document.addEventListener("touchend",()=>{
   sw=null;
 });
 
+// Swipe the "Remember this?" card aside to dismiss it for today.
+let tbs=null;
+document.addEventListener("touchstart",e=>{ const c=e.target.closest(".throwback"); if(!c) return; const t=e.touches[0]; tbs={c,x:t.clientX,y:t.clientY,dir:null}; c.style.transition="none"; },{passive:true});
+document.addEventListener("touchmove",e=>{ if(!tbs) return; const t=e.touches[0], dx=t.clientX-tbs.x, dy=t.clientY-tbs.y;
+  if(!tbs.dir){ if(Math.abs(dx)<8&&Math.abs(dy)<8) return; tbs.dir=Math.abs(dx)>Math.abs(dy)?"h":"v"; }
+  if(tbs.dir!=="h") return; e.preventDefault(); tbs.c._dx=dx; tbs.c.style.transform=`translateX(${dx}px) rotate(${dx/40}deg)`; tbs.c.style.opacity=String(Math.max(.3,1-Math.abs(dx)/320)); },{passive:false});
+document.addEventListener("touchend",()=>{ if(!tbs) return; const {c,dir}=tbs; tbs=null; if(dir!=="h") { c.style.transition=""; return; }
+  c.dataset.swiped="1"; setTimeout(()=>{ delete c.dataset.swiped; },350);
+  if(Math.abs(c._dx||0)>90) dismissThrowback(c); else { c.style.transition=""; c.style.transform=""; c.style.opacity=""; c._dx=0; } });
 /* ---------- actions ---------- */
 const ACT = {
   nav:t=>{ S.nameStatus=""; S.nudgeHold=false; S.shareOffer=null; S.homeFlash=null; S.view=t.dataset.view; if(S.view==="feed"){ seenSet("feed"); S.dotFeed=false; } if(S.view==="friends"){ seenSet("friends"); S.dotFriends=false; } if(S.view==="reports") loadReports(); S.share=null; S.flow=null; S.savedMsg=null; S.mergeAsk=null; S.avatarEdit=null; S.confirmDel=false; render(); scrollTo(0,0);
@@ -2061,6 +2169,8 @@ const ACT = {
   filterBest:()=>{ S.filter.best=!S.filter.best; render(); },
   filterCat:t=>{ const c=t.dataset.cat||null; S.filter.cat=S.filter.cat===c?null:c; render(); },
   openFit:t=>openFit(t.dataset.id, t.dataset.from||"home"),
+  tbOpen:t=>{ const c=t.closest(".throwback"); if(c&&c.dataset.swiped) return; openFit(t.dataset.id,"home"); },
+  tbDismiss:t=>dismissThrowback(t.closest(".throwback")),
   addToCloset:async t=>{ const x=curFit(); const it=x&&x.items[t.dataset.i]; if(!it) return;
     try { const [linked]=await linkItems([{...it, item_id:undefined, clear:true}]); x.items[t.dataset.i]=linked;
       const { error } = await sb.from("fits").update({items:x.items}).eq("id",x.id); if(error) throw error; render(); toast("Added to closet"); }
@@ -2124,6 +2234,11 @@ const ACT = {
     sb.storage.from("fits").remove([x.image_path,x.thumb_path,x.orig_path].filter(Boolean));
     S.fits=S.fits.filter(f=>f.id!==x.id); S.recs=S.recs.filter(r=>r.fit_id!==x.id); S.view="home"; S.confirmDel=false; render(); toast("Fit deleted"); },
   heart:t=>toggleHeart(t.dataset.id),
+  comSend:t=>sendComment(t.dataset.post),
+  comDel:async t=>{ const arr=S.comments[t.dataset.post]||[], i=arr.findIndex(c=>String(c.id)===t.dataset.id); if(i<0) return;
+    const [c]=arr.splice(i,1); render();
+    const { error } = await sb.from("comments").delete().eq("id",c.id);
+    if(error){ console.error(error); arr.splice(i,0,c); toast("Couldn't delete. Try again."); render(); } },
   pushOn:()=>pushOn(),
   introNext:()=>{ const tr=$("#introTrack"), i=S.introI||0;
     if(i>=INTRO.length-1||!tr) return ACT.introDone();
@@ -2162,6 +2277,8 @@ const ACT = {
   endChat:t=>endChat(t.dataset.id),
   // Score breakdown: open one category's note at a time; tap again to close.
   dimOpen:t=>{ const k=t.dataset.k; S.dimOpen=S.dimOpen===k?null:k; render(); },
+  bloomOpen:()=>{ S.bloomOpen=!S.bloomOpen; if(!S.bloomOpen) S.dimOpen=null; render(); },
+  petal:t=>{ const k=t.dataset.k; if(S.bloomOpen&&S.dimOpen===k){ S.dimOpen=null; } else { S.bloomOpen=true; S.dimOpen=k; } render(); },
   sharePieces:()=>{ const x=curFit(); S.share=null; S.view="fit"; S.fitBack=S.fitBack||"home"; render(); setTimeout(()=>document.querySelector(".items, [data-act=addItem]")?.scrollIntoView({behavior:"smooth",block:"center"}),100); },
   plugAsk:t=>{ const sh=S.share; if(!sh) return; sh.plugAsk=t.checked?"yes":"no"; if(sh.plugAsk!=="yes") sh.plugs={}; render(); },
   postOpen:t=>{ const o=S.postOpen, k=t.dataset.kind; S.postOpen=o&&o.id===t.dataset.id&&o.kind===k?null:{id:t.dataset.id,kind:k}; render();
@@ -2296,7 +2413,8 @@ const ACT = {
   authBack:()=>{ S.auth={step:"email",email:S.auth.email,code:"",busy:false,msg:""}; render(); },
 };
 document.addEventListener("focusout", e=>{ if(e.target.id==="handleIn") saveName(); });
-document.addEventListener("keydown", e=>{ if(e.target.id==="handleIn" && e.key==="Enter"){ e.preventDefault(); e.target.blur(); } });
+document.addEventListener("keydown", e=>{ if(e.target.id==="handleIn" && e.key==="Enter"){ e.preventDefault(); e.target.blur(); }
+  if(e.target.id==="commentIn" && e.key==="Enter" && !e.isComposing){ e.preventDefault(); sendComment(e.target.dataset.post); } });
 document.addEventListener("click", e=>{
   // A message only confirms what you just did: once you tap anything else, it goes away.
   if(!e.target.closest("#toast")){ const t=$("#toast"); if(t && !t.hidden){ t.hidden=true; clearTimeout(toastT); } }
@@ -2315,6 +2433,7 @@ document.addEventListener("input", e=>{
   else if(t.id==="detail"&&S.flow) S.flow.detail=t.value;
   else if(t.dataset.itemI!=null){ curFit().items[t.dataset.itemI].label=t.value; S.itemsDirty=true; const b=$("#saveItemsBtn"); if(b) b.hidden=false; }
   else if(t.id==="caption"&&S.share) S.share.caption=t.value;
+  else if(t.id==="commentIn"){ (S.comDraft||(S.comDraft={}))[t.dataset.post]=t.value; const b=t.parentElement.querySelector("button"); if(b) b.disabled=!t.value.trim(); }
   else if(t.id==="chatTopic"&&S.share) S.share.chatTopic=t.value;
   else if(t.id==="chatPhone"&&S.share) S.share.phone=t.value;
   else if(t.id==="phoneIn") S.phoneIn=t.value;
