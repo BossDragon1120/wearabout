@@ -783,3 +783,10 @@ button.mb{width:100%;border:0;background:none;font:inherit;color:inherit;text-al
 .rs-art .remoji{font-size:52px}
 .rt-img{display:grid;place-items:center;aspect-ratio:1}
 .rs-art{flex:none;width:96px;height:96px;border-radius:16px;display:grid;place-items:center}
+/* Recs: original card list, tinted by color words */
+.recgroup .recstack{padding-top:0}
+.reccard.tinted{background:color-mix(in srgb,var(--rc) 24%,var(--surface));border-color:color-mix(in srgb,var(--rc) 45%,var(--line))}
+.recswatch{width:22px;height:22px;flex:none;border-radius:50%;background:var(--chip);box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.reccard.tinted .recswatch{background:var(--rc)}
+.recbody{padding-left:48px}
+.rg-head b{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}

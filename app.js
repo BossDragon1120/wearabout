@@ -1070,43 +1070,19 @@ async function toggleHeart(id){
 }
 
 /* --- ideas (hearted recs) --- */
-/* --- Recs visuals: a big emoji of the recommended piece on a tile tinted with its color --- */
-const REC_COLORS=[["black","#2B2A29"],["charcoal","#3F3F44"],["white","#F4F2EE"],["ivory","#F3EBDD"],["cream","#EFE4CC"],["beige","#D9C4A3"],["camel","#C08A50"],["tan","#C49A6C"],["cognac","#9A5A2E"],["brown","#7A5233"],["chocolate","#5A3A26"],["navy","#22325C"],["denim","#4D6C99"],["blue","#3E73C8"],["red","#C8342F"],["burgundy","#7A1F33"],["wine","#7A1F33"],["pink","#E58FAE"],["blush","#EDB9B5"],["green","#3E8B57"],["olive","#6E7140"],["sage","#9DB08C"],["yellow","#E8C13B"],["mustard","#C99A2A"],["orange","#E07A32"],["rust","#B5532A"],["purple","#7B55C7"],["lilac","#BCA6E0"],["gray","#8F8E8C"],["grey","#8F8E8C"],["silver","#B9BCC2"],["gold","#C9A646"],["leopard","#C49A5A"],["tortoiseshell","#7A4B2A"],["tortoise","#7A4B2A"],["nude","#D9AE94"],["straw","#D9BE84"],["khaki","#BBA77E"],["emerald","#1F7A55"],["cobalt","#2E5BD0"]];
-// [emoji, words that point to it, the tile's tint when the rec names no color]
-const REC_EMOJI=[["🕶️",/sunglass|shades/,"#8F8E8C"],["💎",/earring|hoop|studs?\b|bracelet|bangle/,"#C9A646"],["📿",/necklace|pendant|chain|pearls?/,"#C9A646"],["💍",/\bring\b/,"#C9A646"],["⌚",/watch\b/,"#C9A646"],
-  ["👛",/clutch|wallet|coin purse/,"#C8342F"],["🎒",/backpack/,"#6E7140"],["👜",/\bbag|tote|purse|crossbody|satchel|hobo/,"#9A5A2E"],["🧣",/scarf|bandana/,"#C8342F"],["🧢",/\bcap\b|beanie/,"#3E73C8"],["👒",/\bhat\b|beret|fedora/,"#C49A6C"],
-  ["🧤",/glove/,"#7A5233"],["🧦",/sock/,"#8F8E8C"],["👢",/boot/,"#5A3A26"],["👟",/sneaker|trainer|running shoe/,"#8F8E8C"],["👠",/heel|pump|stiletto|slingback/,"#C8342F"],["👡",/sandal|slide/,"#C49A6C"],["🥿",/ballet|\bflats?\b|mule/,"#7B55C7"],["👞",/shoe|loafer|oxford|brogue|derby/,"#7A5233"],
-  ["🩱",/swimsuit|one-piece|swim/,"#3E73C8"],["👙",/bikini/,"#E58FAE"],["🧥",/coat|trench|parka|puffer|jacket|blazer|cardigan|shacket|overshirt|vest/,"#7A5233"],["👗",/dress|jumpsuit|romper|skirt/,"#7B55C7"],["🩳",/shorts/,"#4D6C99"],["👖",/jean|pant|trouser|chino|legging|\bbelt/,"#4D6C99"],
-  ["👔",/button-down|button-up|oxford shirt|collared/,"#3E73C8"],["👚",/sweater|knit|jumper|turtleneck|crewneck|blouse|cardigan|hoodie/,"#E58FAE"],["👕",/shirt|\btee\b|t-shirt|\btop\b|tank|cami|bodysuit|polo|tuck|sleeve/,"#3E73C8"]];
-function recLook(r){
-  const t=`${r.title||""}`.toLowerCase(), all=`${t} ${(r.detail||"").toLowerCase()}`;
-  let hit=REC_EMOJI.find(([,re])=>re.test(t));
-  if(!hit&&r.kind!=="buy"&&/colou?r|palette|tone|pop\b/.test(all)) hit=["🎨",null,"#E8C13B"];
-  if(!hit) hit=REC_EMOJI.find(([,re])=>re.test(all));
-  if(!hit) hit=[r.kind==="buy"?"🛍️":"✨",null,r.kind==="buy"?"#C9A646":"#7B55C7"];
-  const col=REC_COLORS.find(([w])=>new RegExp(`\\b${w}\\b`).test(t));
-  return {e:hit[0], c:col?col[1]:hit[2]};
-}
-const recArtSvg = r => `<span class="remoji" aria-hidden="true">${recLook(r).e}</span>`;
-const recArtBg = r => `color-mix(in srgb, ${recLook(r).c} 22%, #FBF8F3)`;
 /* --- Recs: a recap of the feedback you keep getting, then saved recs grouped into rails --- */
-const REC_GROUPS=[
-  ["styling","✂️","Fit & styling",/\b(tuck|roll|cuff|hem|tailor|crop|sleeve|button|drape|untuck|half-tuck|french tuck|layer it|push up|proportion)/i],
-  ["color","🎨","Color & pattern",/\b(colou?r|tone|tonal|palette|print|pattern|contrast|neutral|pop of|monochrome)/i],
-  ["shoes","👟","Shoes",/\b(shoe|boot|sneaker|sandal|heel|loafer|flat|mule|pump|trainer|oxford|slipper)/i],
-  ["acc","👜","Bags & accessories",/\b(bag|tote|clutch|purse|belt|scarf|hat|cap|beanie|sunglass|watch|jewel|earring|necklace|bracelet|ring|brooch|hair|clip|headband)/i],
-  ["layers","🧥","Layers",/\b(jacket|blazer|coat|cardigan|vest|shacket|trench|overshirt|parka|puffer)/i],
-  ["dresses","👗","Dresses",/\b(dress|jumpsuit|romper)/i],
-  ["tops","👕","Tops",/\b(shirt|tee|t-shirt|top|blouse|sweater|knit|tank|cami|polo|turtleneck|bodysuit)/i],
-  ["bottoms","👖","Bottoms",/\b(jean|pant|trouser|skirt|short|chino|legging)/i],
-];
-const OTHER_GROUP=["other","✨","More ideas",null];
-// Tweaks are about styling first; buys are about the thing you'd buy, so check garments first.
-function recGroup(r){
-  const text=`${r.title||""} ${r.detail||""}`, title=r.title||"";
-  const order=r.kind==="buy"?["shoes","acc","layers","dresses","tops","bottoms","color","styling"]:["styling","color","acc","shoes","layers","dresses","tops","bottoms"];
-  for(const pass of [title,text]) for(const k of order){ const g=REC_GROUPS.find(x=>x[0]===k); if(g[3].test(pass)) return g; }
-  return OTHER_GROUP;
+// A color word in the rec ("navy trousers", "gold hoops") tints its card.
+const REC_COLORS=[["black","#2B2A29"],["charcoal","#3F3F44"],["white","#F4F2EE"],["ivory","#F3EBDD"],["cream","#EFE4CC"],["beige","#D9C4A3"],["camel","#C08A50"],["tan","#C49A6C"],["cognac","#9A5A2E"],["brown","#7A5233"],["chocolate","#5A3A26"],["navy","#22325C"],["denim","#4D6C99"],["blue","#3E73C8"],["red","#C8342F"],["burgundy","#7A1F33"],["wine","#7A1F33"],["pink","#E58FAE"],["blush","#EDB9B5"],["green","#3E8B57"],["olive","#6E7140"],["sage","#9DB08C"],["yellow","#E8C13B"],["mustard","#C99A2A"],["orange","#E07A32"],["rust","#B5532A"],["purple","#7B55C7"],["lilac","#BCA6E0"],["lavender","#BCA6E0"],["gray","#8F8E8C"],["grey","#8F8E8C"],["silver","#B9BCC2"],["gold","#C9A646"],["leopard","#C49A5A"],["tortoiseshell","#7A4B2A"],["tortoise","#7A4B2A"],["nude","#D9AE94"],["straw","#D9BE84"],["khaki","#BBA77E"],["emerald","#1F7A55"],["cobalt","#2E5BD0"],["teal","#2F8F8A"],["coral","#EE7A63"],["mint","#A8DCC2"],["ecru","#E8DFC9"],["taupe","#9C8B7A"],["indigo","#3B3F8F"],["plum","#6B2F5B"],["magenta","#C2348A"],["fuchsia","#C2348A"]];
+const recColor = r => { const t=`${r.title||""} ${r.detail||""}`.toLowerCase(); const hit=REC_COLORS.find(([w])=>new RegExp(`\\b${w}\\b`).test(String(r.title||"").toLowerCase()))||REC_COLORS.find(([w])=>new RegExp(`\\b${w}\\b`).test(t)); return hit&&hit[1]; };
+// Saved recs sort into the same groups as the closet, by the words in the rec.
+const REC_TYPES=[["shoes",/boot|sneaker|trainer|heel|pump|stiletto|slingback|sandal|slide|ballet|\bflats?\b|mule|shoe|loafer|oxford|brogue/],
+  ["bag",/\bbag|tote|purse|crossbody|satchel|clutch|backpack|wallet/],
+  ["accessory",/sunglass|earring|hoop|studs?\b|bracelet|bangle|necklace|pendant|chain|pearl|\bring\b|watch\b|scarf|bandana|\bcap\b|beanie|\bhat\b|beret|glove|sock|\bbelt|jewel/],
+  ["outerwear",/coat|trench|parka|puffer/],["jacket",/jacket|blazer|cardigan|shacket|overshirt|\bvest/],["dress",/dress|jumpsuit|romper/],
+  ["bottom",/jean|pant|trouser|chino|legging|skirt|shorts/],["top",/shirt|\btee\b|t-shirt|\btop\b|tank|cami|bodysuit|polo|blouse|sweater|knit|jumper|turtleneck|hoodie|tuck|sleeve/]];
+function recType(r){
+  for(const text of [String(r.title||"").toLowerCase(), `${r.title||""} ${r.detail||""}`.toLowerCase()]){ const hit=REC_TYPES.find(([,re])=>re.test(text)); if(hit) return hit[0]; }
+  return "other";
 }
 const scoredFits=()=>S.fits.filter(x=>x.analysis&&x.analysis.dims&&x.score!=null).slice(0,20);
 const RECAP_KEY=()=>"wa_recap_"+S.uid;
@@ -1148,22 +1124,6 @@ function recapCard(){
       :S.recapErr?`<p class="small muted" style="margin:0">${esc(S.recapErr)} <button class="link small" data-act="recapRefresh">Try again</button></p>`:""}
   </div>`;
 }
-function recTile(r){
-  const f=S.fits.find(x=>x.id===r.fit_id), g=recGroup(r);
-  return `<button class="rtile2 ${r.kind}" data-key="rec-${esc(r.id)}" data-act="toggleRec" data-id="${esc(r.id)}">
-    <span class="rt-img" style="background:${recArtBg(r)}">${recArtSvg(r)}</span>
-    <span class="rt-kind">${r.kind==="buy"?"Buy":"Tweak"}</span><b>${esc(r.title)}</b></button>`;
-}
-function recSheet(){
-  const r=S.openRec&&S.recs.find(z=>z.id===S.openRec); if(!r) return "";
-  const f=S.fits.find(x=>x.id===r.fit_id), g=recGroup(r);
-  return `<div class="sheetback" data-act="toggleRec" data-id="${esc(r.id)}"></div><div class="sheet recsheet ${r.kind}" role="dialog" aria-label="${esc(r.title)}">
-    <div class="row"><span class="rt-kind">${g[1]} ${esc(g[2])} · ${r.kind==="buy"?"Buy":"Tweak"}</span><span class="spacer"></span><button class="iconbtn" data-act="toggleRec" data-id="${esc(r.id)}" aria-label="Close">${ICON.x}</button></div>
-    <div class="rs-top"><span class="rs-art" style="background:${recArtBg(r)}">${recArtSvg(r)}</span><div><b class="rs-title">${esc(r.title)}</b>${r.detail?`<p class="small">${esc(r.detail)}</p>`:""}${r.category?`<span class="small muted">Saved from your ${esc(r.category)} fit${f?` · ${esc(longDate(f.created_at))}`:""}</span>`:""}</div></div>
-    <div class="row"><a class="btn sm primary" href="${esc(r.kind==="buy"?shopSearch(r.query||r.title):google(r.query||r.title))}" target="_blank" rel="noopener noreferrer">${r.kind==="buy"?"Shop it ↗":"See examples ↗"}</a>
-      ${f?`<button class="btn sm" data-act="openFit" data-id="${esc(f.id)}" data-from="saved">See the fit</button>`:""}
-      <span class="spacer"></span><button class="link small muted" data-act="removeRec" data-id="${esc(r.id)}">Remove</button></div></div>`;
-}
 function viewSaved(){
   const list=S.recs.filter(r=>S.ideasFilter==="all"||r.kind===S.ideasFilter);
   const nbuy=S.recs.filter(r=>r.kind==="buy").length;
@@ -1174,13 +1134,23 @@ function viewSaved(){
     <div class="chips" role="toolbar" aria-label="Filter ideas">${[["all","All"],["tweak","Tweaks"],["buy","Buys"]].map(([k,l])=>`<button class="chip ${S.ideasFilter===k?"on":""}" data-act="ideasFilter" data-f="${k}" aria-pressed="${S.ideasFilter===k}">${l} · ${k==="all"?S.recs.length:S.recs.filter(r=>r.kind===k).length}</button>`).join("")}</div>`;
   if(!S.recs.length) out+=`<div class="empty"><b>No saved recs yet</b><p class="small muted">Heart a tweak or buy rec on any fit and it lands here, sorted by type.</p></div>`;
   else if(!list.length) out+=`<div class="empty"><p class="small muted">No ${S.ideasFilter==="buy"?"buy":"tweak"} ideas saved yet.</p></div>`;
-  // One swipeable rail per group, biggest group first.
-  const groups=new Map(); for(const r of list){ const g=recGroup(r); (groups.get(g)||groups.set(g,[]).get(g)).push(r); }
-  for(const [g,rs] of [...groups].sort((a,b)=>b[1].length-a[1].length))
-    out+=`<section class="recgroup"><div class="rg-head"><span class="rg-ic" aria-hidden="true">${g[1]}</span><b>${esc(g[2])}</b><span class="muted small">${rs.length}</span></div><div class="recrail">${rs.map(recTile).join("")}</div></section>`;
+  // The original card list, grouped like the closet (Tops, Bottoms, Dresses…).
+    const recCardHtml=r=>{ const f=S.fits.find(x=>x.id===r.fit_id), open=S.openRec===r.id, c=recColor(r);
+      return `<div class="reccard ${r.kind} ${open?"open":""} ${c?"tinted":""}" data-key="rec-${esc(r.id)}" ${c?`style="--rc:${c}"`:""}>
+        <button class="rechead" data-act="toggleRec" data-id="${esc(r.id)}" aria-expanded="${open}">
+          <span class="recswatch" aria-hidden="true"></span>
+          <span class="rectext"><span class="reckind">${r.kind==="buy"?"Buy":"Tweak"}${r.category?` · ${esc(r.category)}`:""}</span><b>${esc(r.title)}</b></span>
+          <span class="recchev" aria-hidden="true">${open?"−":"+"}</span></button>
+        ${open?`<div class="recbody">${r.detail?`<p class="small">${esc(r.detail)}</p>`:""}
+          <div class="row"><a class="btn sm primary" href="${esc(google(r.query||r.title))}" target="_blank" rel="noopener noreferrer">${r.kind==="buy"?"Find it on Google":"See it on Google"}</a>
+          ${f?`<button class="btn sm" data-act="openFit" data-id="${esc(f.id)}" data-from="saved">See the fit</button>`:""}
+          <span class="spacer"></span><button class="link small muted" data-act="removeRec" data-id="${esc(r.id)}">Remove</button></div></div>`:""}
+      </div>`; };
+  for(const [label,types] of CLOSET_GROUPS){ const rs=list.filter(r=>types.includes(recType(r))); if(!rs.length) continue;
+    out+=`<section class="recgroup"><div class="rg-head"><b>${esc(label)}</b><span class="muted small">${rs.length}</span></div><div class="recstack">${rs.map(recCardHtml).join("")}</div></section>`; }
   out+=`<label class="switchrow" for="buyRecs" style="margin-top:8px"><span><b>Buy recommendations</b><span class="small muted">${S.buyRecs?"Each new fit gets one thing to buy, plus a tweak.":"Off. New fits only get a styling tweak."}</span></span>
       <input type="checkbox" id="buyRecs" class="switch" role="switch" ${S.buyRecs?"checked":""}></label>`;
-  out+=wishSheet()+recSheet();
+  out+=wishSheet();
   return out+"</div>";
 }
 
