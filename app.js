@@ -1652,7 +1652,7 @@ function milestoneDue(){
 function milestoneSheet(){
   const m=milestoneDue(); if(!m) return "";
   if(S.msShown!==m){ S.msShown=m; setTimeout(celebrate,250); }
-  const closet=S.closet.length, line={10:"Ten looks in. You're building a real habit.",25:"Twenty-five looks. Your style story is taking shape.",50:"Fifty looks logged. That's serious dedication.",100:"One hundred looks. Legendary."}[m];
+  const closet=S.closet.length, line={10:"You're building a real habit.",25:"Your style story is taking shape.",50:"That's serious dedication.",100:"That's legendary."}[m];
   return `<div class="sheetback" data-act="msClose"></div><div class="sheet mssheet" role="dialog" aria-label="${m} outfits logged">
     <div class="ms-badge" aria-hidden="true"><span>${m}</span></div>
     <h3>🎉 ${m} outfits logged!</h3>
