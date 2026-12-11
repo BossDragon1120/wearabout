@@ -599,23 +599,23 @@ function viewResult(){
   return out;
 }
 // Score, badges, review, a one-line breakdown that expands, and the two recs.
-// The score as a flower: one petal per part of the look, longer = stronger. Tap it (or a petal) for the details.
+// The score as a rainbow ring: one colored segment per part of the look, fuller = stronger. Tap it (or a petal) for the details.
 const PETAL={occasion_fit:{c:"#7C5CE6",e:"🎯"},cohesion:{c:"#F0A43A",e:"🧩"},proportion:{c:"#2FB39B",e:"📐"},color:{c:"#EC5F8B",e:"🎨"},details:{c:"#4F8CEB",e:"✨"},goal:{c:"#E9C23B",e:"🏁"}};
 function bloomSvg(an, dims, score){
-  const n=dims.length||1, C=110, R0=30, RMAX=80;
-  const petal=(r,w)=>`M0 0C${w} ${-r*.3} ${w*1.05} ${-r*.82} 0 ${-r}C${-w*1.05} ${-r*.82} ${-w} ${-r*.3} 0 0Z`;
-  const w=Math.min(30, 150/n);
-  const parts=dims.map(([k],i)=>{ const d=an.dims[k], a=i*360/n, sc=Math.max(0,Math.min(10,Number(d.score)||0)), r=R0+8+(RMAX-R0)*Math.max(.08,(sc-3)/7), col=(PETAL[k]||{}).c||"#999";
-    const rad=(a-90)*Math.PI/180, ex=C+Math.cos(rad)*(RMAX+20), ey=C+Math.sin(rad)*(RMAX+20);
-    return `<g class="petal ${S.dimOpen===k&&S.bloomOpen?"on":""}" data-act="petal" data-k="${esc(k)}" style="--d:${i*70}ms">
-      <path d="${petal(RMAX+8,w)}" transform="translate(${C} ${C}) rotate(${a})" fill="${col}" opacity=".13"/>
-      <g class="grow"><path class="pg" d="${petal(r,w)}" transform="translate(${C} ${C}) rotate(${a})" fill="${col}"/></g>
-      <text x="${ex.toFixed(1)}" y="${ey.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="17">${(PETAL[k]||{}).e||""}</text></g>`; }).join("");
+  const n=dims.length||1, C=110, R=72, GAP=n>1?7:0, seg=360/n;
+  const pt=(deg,r)=>{ const t=(deg-90)*Math.PI/180; return [(C+Math.cos(t)*r).toFixed(1),(C+Math.sin(t)*r).toFixed(1)]; };
+  const arc=(a0,a1,r)=>{ const [x0,y0]=pt(a0,r),[x1,y1]=pt(a1,r); return `M${x0} ${y0}A${r} ${r} 0 ${a1-a0>180?1:0} 1 ${x1} ${y1}`; };
+  const parts=dims.map(([k],i)=>{ const d=an.dims[k], sc=Math.max(0,Math.min(10,Number(d.score)||0)), col=(PETAL[k]||{}).c||"#999";
+    const a0=i*seg+GAP/2, a1=(i+1)*seg-GAP/2, af=a0+(a1-a0)*Math.max(.06,sc/10), mid=(a0+a1)/2, [ex,ey]=pt(mid,R+30);
+    return `<g class="petal ${S.dimOpen===k&&S.bloomOpen?"on":""}" data-act="petal" data-k="${esc(k)}" style="--d:${i*90}ms">
+      <path d="${arc(a0,a1,R)}" stroke="${col}" stroke-opacity=".2" stroke-width="22" fill="none" stroke-linecap="round"/>
+      <path class="pg" d="${arc(a0,af,R)}" stroke="${col}" stroke-width="22" fill="none" stroke-linecap="round" pathLength="100"/>
+      <text x="${ex}" y="${ey}" text-anchor="middle" dominant-baseline="central" font-size="17">${(PETAL[k]||{}).e||""}</text></g>`; }).join("");
   return `<button class="bloom ${S.bloomOpen?"open":""}" data-act="bloomOpen" aria-expanded="${!!S.bloomOpen}" aria-label="Style score ${fmtScore(score)} out of 10. ${S.bloomOpen?"Hide":"Show"} the details">
-    <svg viewBox="0 0 220 220" aria-hidden="true">${parts}
-      <circle cx="${C}" cy="${C}" r="${R0+4}" class="bcore"/>
-      <text x="${C}" y="${C-2}" text-anchor="middle" dominant-baseline="central" class="bnum">${fmtScore(score)}</text>
-      <text x="${C}" y="${C+20}" text-anchor="middle" class="bof">/10</text></svg></button>`;
+    <svg viewBox="0 0 220 220" aria-hidden="true"><defs><linearGradient id="bgrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C5CE6"/><stop offset=".5" stop-color="#EC5F8B"/><stop offset="1" stop-color="#F0A43A"/></linearGradient></defs>${parts}
+      <circle cx="${C}" cy="${C}" r="${R-17}" class="bcore"/>
+      <text x="${C}" y="${C-4}" text-anchor="middle" dominant-baseline="central" class="bnum" fill="url(#bgrad)">${fmtScore(score)}</text>
+      <text x="${C}" y="${C+22}" text-anchor="middle" class="bof">out of 10</text></svg></button>`;
 }
 function scoreBlock(an, score, cat, fb, recAct){
   const dims=dimsFor(an.goal).filter(([k])=>an.dims[k]);
