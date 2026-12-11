@@ -804,3 +804,6 @@ button.mb{width:100%;border:0;background:none;font:inherit;color:inherit;text-al
 @keyframes levpop{from{transform:scale(.3) rotate(-20deg);opacity:0}to{transform:none;opacity:1}}
 @keyframes twinkle{0%,100%{transform:scale(.8) rotate(0);opacity:.6}50%{transform:scale(1.15) rotate(20deg);opacity:1}}
 @media (prefers-reduced-motion:reduce){.rc-emo,.rc-emo i{animation:none}}
+.rc-emo i{top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--good);color:#fff;font-size:15px;font-weight:800;animation:nudgeup 1.8s ease-in-out infinite}
+@keyframes nudgeup{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+.rc-lever .rc-ll{color:var(--score-ink)}
