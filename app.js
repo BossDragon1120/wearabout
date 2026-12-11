@@ -1100,11 +1100,13 @@ function ensureRecap(force=false){
   const stale=!c || c.v!==1 || newSince===-1 || newSince>=3 || Date.now()-c.at>7*864e5;
   if(!force && !stale) return;
   S.recapBusy=true; S.recapErr=""; softRender(["saved"]);
-  callFn("wear-about",{action:"recap", fits:fits.map(x=>({category:x.category, score:x.score, dims:x.analysis.dims, tweak:x.analysis.tweak&&x.analysis.tweak.title}))})
+  callFn("wear-about",{action:"recap", lever:recapLever(fits), fits:fits.map(x=>({category:x.category, score:x.score, dims:x.analysis.dims, tweak:x.analysis.tweak&&x.analysis.tweak.title}))})
     .then(d=>{ try { localStorage.setItem(RECAP_KEY(), JSON.stringify({v:1, at:Date.now(), seen:newest, data:d})); } catch {} })
     .catch(e=>{ S.recapErr=e.message; })
     .finally(()=>{ S.recapBusy=false; softRender(["saved"]); });
 }
+// Your lowest part on average (the same math as the bars), so the written recap leads with it.
+function recapLever(fits){ let best=null; for(const [k] of DIMS){ const v=fits.map(x=>x.analysis.dims[k]&&x.analysis.dims[k].score).filter(n=>n!=null); if(!v.length) continue; const a=v.reduce((p,q)=>p+q,0)/v.length; if(!best||a<best.a) best={k,a}; } return best&&best.k; }
 function recapCard(){
   const fits=scoredFits();
   if(fits.length<3) return `<div class="recap empty"><span class="rc-kick">📊 Your style recap</span><b>Score ${3-fits.length} more fit${3-fits.length===1?"":"s"} to unlock it</b>
@@ -1115,14 +1117,18 @@ function recapCard(){
     lows:fits.filter(x=>x.analysis.low===k).length}; }).filter(d=>d.avg!=null);
   const weakest=dims.reduce((m,d)=>!m||d.avg<m.avg?d:m,null), avg=fits.reduce((a,x)=>a+x.score,0)/fits.length;
   const c=recapCache(), d=c&&c.data, name=k=>(DIMS.find(x=>x[0]===k)||[,k==="goal"?"Your goal":""])[1];
+  const short=l=>l.replace("Finishing details","Details").replace("Proportion & fit","Proportion").replace("Occasion fit","Occasion");
+  // Top two recs: the ones about your biggest lever first.
+  const top=d&&d.focus?[...d.focus].sort((x,y)=>(y.dimension===weakest?.k)-(x.dimension===weakest?.k)).slice(0,2):[];
   return `<div class="recap">
     <div class="row"><span class="rc-kick">📊 Your style recap</span><span class="spacer"></span><span class="small muted">Last ${fits.length} fits · avg ${fmtScore(avg)}</span></div>
-    ${d?`<b class="rc-head">${esc(d.headline)}</b><p class="rc-sum">${esc(d.summary)}</p>`
-      :S.recapBusy?`<b class="rc-head">Reading your last ${fits.length} fits…</b><p class="rc-sum muted">Looking for the feedback that keeps coming up.</p>`
-      :S.recapErr?`<p class="small muted">${esc(S.recapErr)} <button class="link small" data-act="recapRefresh">Try again</button></p>`:""}
-    <div class="rc-bars">${dims.map(x=>`<div class="rc-bar ${x===weakest?"low":""}"><span class="rc-l">${esc(x.label.replace("Finishing details","Details").replace("Proportion & fit","Proportion").replace("Occasion fit","Occasion"))}</span><span class="mbar"><i style="width:${x.avg*10}%"></i></span><span class="rc-v">${fmtScore(x.avg)}</span></div>`).join("")}</div>
-    ${weakest?`<p class="small muted" style="margin:0">Biggest lever: <b>${esc(weakest.label)}</b>${weakest.lows?` · your lowest part in ${weakest.lows} of ${fits.length} fits`:""}</p>`:""}
-    ${d&&d.focus&&d.focus.length?`<div class="rc-focus">${d.focus.map((f,i)=>`<div class="rc-f"><span class="rc-n">${i+1}</span><span><b>${esc(f.title)}</b><span class="small">${esc(f.tip)}</span>${f.count?`<span class="small muted">Came up in ${f.count} of ${d.n||fits.length} fits${f.dimension&&name(f.dimension)?` · ${esc(name(f.dimension))}`:""}</span>`:""}</span></div>`).join("")}</div>`:""}
+    ${weakest?`<div class="rc-lever"><span class="rc-ll">Your biggest lever</span><b class="rc-lv">${esc(weakest.label)}</b>
+      <span class="small">Averaging <b>${fmtScore(weakest.avg)}</b>${weakest.lows?` · your lowest part in ${weakest.lows} of ${fits.length} fits`:""}</span></div>`:""}
+    ${top.length?`<div class="rc-focus"><span class="rc-ll">Top ${top.length===1?"rec":"two recs"}</span>${top.map((f,i)=>`<div class="rc-f"><span class="rc-n">${i+1}</span><span><b>${esc(f.title)}</b><span class="small">${esc(f.tip)}</span>${f.count?`<span class="small muted">Came up in ${f.count} of ${d.n||fits.length} fits</span>`:""}</span></div>`).join("")}</div>`
+      :S.recapBusy?`<p class="small muted" style="margin:0">Reading your last ${fits.length} fits for your top recs…</p>`
+      :S.recapErr?`<p class="small muted" style="margin:0">${esc(S.recapErr)} <button class="link small" data-act="recapRefresh">Try again</button></p>`:""}
+    ${d&&d.summary?`<p class="rc-sum">${esc(d.summary)}</p>`:""}
+    <div class="rc-bars">${dims.map(x=>`<div class="rc-bar ${x===weakest?"low":""}"><span class="rc-l">${esc(short(x.label))}</span><span class="mbar"><i style="width:${x.avg*10}%"></i></span><span class="rc-v">${fmtScore(x.avg)}</span></div>`).join("")}</div>
     ${d&&!S.recapBusy?`<button class="link small muted rc-ref" data-act="recapRefresh">Refresh · updated ${esc(ago(new Date(c.at).toISOString()))}</button>`:""}
   </div>`;
 }

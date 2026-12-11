@@ -123,11 +123,12 @@ Reply with only JSON in this shape:
 // The Recs page summary: the themes across someone's recent style notes. Text only, no photos.
 const DIM_NAMES: Record<string, string> = { occasion_fit: "Occasion fit", cohesion: "Cohesion", proportion: "Proportion & fit", color: "Color", details: "Finishing details", goal: "Style goal" };
 // deno-lint-ignore no-explicit-any
-const recapPrompt = (fits: any[]) => `You are the stylist inside WearAbout, an outfit-logging app. Below are the style notes from this person's recent outfits (newest first). Each line: occasion, score out of 10, then each part of the look with its score and note, then the tweak they were given.
+const recapPrompt = (fits: any[], lever = "") => `You are the stylist inside WearAbout, an outfit-logging app. Below are the style notes from this person's recent outfits (newest first). Each line: occasion, score out of 10, then each part of the look with its score and note, then the tweak they were given.
 
 ${fits.map((f, i) => `${i + 1}. ${f.category}, ${f.score}/10. ${Object.entries(f.dims).map(([k, d]: [string, any]) => `${DIM_NAMES[k] ?? k} ${d.score}: ${d.note}`).join(" | ")}${f.tweak ? ` | Tweak: ${f.tweak}` : ""}`).join("\n")}
 
-Write a short executive summary of the feedback this person keeps getting: the patterns that repeat across several outfits, not one-offs.
+Write a short executive summary of the feedback this person keeps getting: the patterns that repeat across several outfits, not one-offs.${lever ? `
+On average their lowest-scoring part is ${lever}. Make the first "focus" item about ${lever}, and the summary should agree that it is their biggest lever.` : ""}
 Rules: use only what the notes say; never make anything up. Talk about clothes and styling only, never the person's body. Be warm, direct and specific. Write to them as "you".
 Reply with only JSON:
 {"headline": at most 10 words naming their biggest opportunity, "summary": at most 40 words on what is working and the one way they can most improve, "focus": [up to 3 items, most impactful first, each {"title": at most 6 words, "tip": at most 18 words, a concrete habit to try, "dimension": one of ${Object.keys(DIM_NAMES).join(", ")}, "count": how many of the outfits this came up in}]}`;
@@ -647,7 +648,7 @@ Deno.serve(async (req) => {
     }));
     if (fits.length < 3) return json(400, { error: "Score a few more fits first." });
     try {
-      const out = parseJson(await askClaude(apiKey, Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5", "", recapPrompt(fits), 700));
+      const out = parseJson(await askClaude(apiKey, Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5", "", recapPrompt(fits, DIM_NAMES[String(body.lever)] ?? ""), 700));
       // deno-lint-ignore no-explicit-any
       const focus = (Array.isArray(out.focus) ? out.focus : []).slice(0, 3).filter((x: any) => x && x.title).map((x: any) => ({
         title: String(x.title).slice(0, 60), tip: String(x.tip ?? "").slice(0, 160), dimension: DIM_NAMES[x.dimension] ? x.dimension : null, count: clamp(Math.round(Number(x.count) || 0), 0, fits.length) }));
