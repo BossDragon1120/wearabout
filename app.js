@@ -612,7 +612,7 @@ function scoreBlock(an, score, cat, fb, recAct){
     <div class="dimswrap" role="list">
       <div class="minibars">${dims.map(([k,label,w])=>{ const d=an.dims[k], open=S.dimOpen===k;
         return `<div class="mbwrap ${open?"open":""}" role="listitem"><button class="mb ${k===low?"low":""}" data-act="dimOpen" data-k="${esc(k)}" aria-expanded="${open}"><span class="ml">${esc(k==="goal"?"Your goal":short(label))}</span><span class="mbar"><i style="width:${d.score*10}%"></i></span><span class="mv">${Number(d.score).toFixed(1)}</span><span class="mchev" aria-hidden="true">›</span></button>
-          ${open?`<div class="mnote"><p class="small">${esc(d.note||"No notes for this one.")}</p><span class="muted small">${k==="goal"?`Toward ${esc(an.goal)} · `:""}${d.of?`${d.passed} of ${d.of} stylist checks · `:""}${Math.round(w*100)}% of your score</span></div>`:""}</div>`; }).join("")}</div>
+          ${open?`<div class="mnote"><p class="small">${d.gap?(d.of&&d.passed===d.of?`<b>Perfect 10 ✓</b> ${esc(d.note||"")}`:`<b>To get to 10:</b> ${esc(d.note||"Nothing specific noted.")}`):esc(d.note||"No notes for this one.")}</p><span class="muted small">${k==="goal"?`Toward ${esc(an.goal)} · `:""}${d.of?`${d.passed} of ${d.of} stylist checks · `:""}${Math.round(w*100)}% of your score</span></div>`:""}</div>`; }).join("")}</div>
       <div class="mfoot"><span class="small muted">${low?`Room to grow: <b>${esc(name(low))}</b>`:best?`Strongest: <b>${esc(name(best))}</b>`:""}</span>${S.dimOpen?"":`<span class="small muted">Tap one for notes</span>`}</div></div>
     <div class="stack" style="gap:12px"><h3>Level it up</h3>
       ${an.tweak?recCard("tweak","Tweak",an.tweak.title,an.tweak.detail,fb.tweak,recAct):""}
@@ -1070,32 +1070,95 @@ async function toggleHeart(id){
 }
 
 /* --- ideas (hearted recs) --- */
+/* --- Recs: a recap of the feedback you keep getting, then saved recs grouped into rails --- */
+const REC_GROUPS=[
+  ["styling","✂️","Fit & styling",/\b(tuck|roll|cuff|hem|tailor|crop|sleeve|button|drape|untuck|half-tuck|french tuck|layer it|push up|proportion)/i],
+  ["color","🎨","Color & pattern",/\b(colou?r|tone|tonal|palette|print|pattern|contrast|neutral|pop of|monochrome)/i],
+  ["shoes","👟","Shoes",/\b(shoe|boot|sneaker|sandal|heel|loafer|flat|mule|pump|trainer|oxford|slipper)/i],
+  ["acc","👜","Bags & accessories",/\b(bag|tote|clutch|purse|belt|scarf|hat|cap|beanie|sunglass|watch|jewel|earring|necklace|bracelet|ring|brooch|hair|clip|headband)/i],
+  ["layers","🧥","Layers",/\b(jacket|blazer|coat|cardigan|vest|shacket|trench|overshirt|parka|puffer)/i],
+  ["dresses","👗","Dresses",/\b(dress|jumpsuit|romper)/i],
+  ["tops","👕","Tops",/\b(shirt|tee|t-shirt|top|blouse|sweater|knit|tank|cami|polo|turtleneck|bodysuit)/i],
+  ["bottoms","👖","Bottoms",/\b(jean|pant|trouser|skirt|short|chino|legging)/i],
+];
+const OTHER_GROUP=["other","✨","More ideas",null];
+// Tweaks are about styling first; buys are about the thing you'd buy, so check garments first.
+function recGroup(r){
+  const text=`${r.title||""} ${r.detail||""}`, title=r.title||"";
+  const order=r.kind==="buy"?["shoes","acc","layers","dresses","tops","bottoms","color","styling"]:["styling","color","acc","shoes","layers","dresses","tops","bottoms"];
+  for(const pass of [title,text]) for(const k of order){ const g=REC_GROUPS.find(x=>x[0]===k); if(g[3].test(pass)) return g; }
+  return OTHER_GROUP;
+}
+const scoredFits=()=>S.fits.filter(x=>x.analysis&&x.analysis.dims&&x.score!=null).slice(0,20);
+const RECAP_KEY=()=>"wa_recap_"+S.uid;
+function recapCache(){ try { return JSON.parse(localStorage.getItem(RECAP_KEY())||"null"); } catch { return null; } }
+// Ask for a fresh recap when there isn't one, 3+ new scored fits have come in, or it's a week old.
+function ensureRecap(force=false){
+  const fits=scoredFits(); if(fits.length<3 || S.recapBusy) return;
+  const c=recapCache(), newest=fits[0].id;
+  const newSince=c?fits.findIndex(x=>x.id===c.seen):-1;   // how many scored fits came in after the last recap (-1: can't tell)
+  const stale=!c || c.v!==1 || newSince===-1 || newSince>=3 || Date.now()-c.at>7*864e5;
+  if(!force && !stale) return;
+  S.recapBusy=true; S.recapErr=""; softRender(["saved"]);
+  callFn("wear-about",{action:"recap", fits:fits.map(x=>({category:x.category, score:x.score, dims:x.analysis.dims, tweak:x.analysis.tweak&&x.analysis.tweak.title}))})
+    .then(d=>{ try { localStorage.setItem(RECAP_KEY(), JSON.stringify({v:1, at:Date.now(), seen:newest, data:d})); } catch {} })
+    .catch(e=>{ S.recapErr=e.message; })
+    .finally(()=>{ S.recapBusy=false; softRender(["saved"]); });
+}
+function recapCard(){
+  const fits=scoredFits();
+  if(fits.length<3) return `<div class="recap empty"><span class="rc-kick">📊 Your style recap</span><b>Score ${3-fits.length} more fit${3-fits.length===1?"":"s"} to unlock it</b>
+    <span class="small muted">We'll pull out the feedback you get most often and the one way you can most improve.</span>
+    <span class="rc-prog"><i style="width:${fits.length/3*100}%"></i></span></div>`;
+  // The numbers come straight from your scores; the words come from the stylist.
+  const dims=DIMS.map(([k,label])=>{ const v=fits.map(x=>x.analysis.dims[k]&&x.analysis.dims[k].score).filter(n=>n!=null); return {k,label,avg:v.length?v.reduce((a,b)=>a+b,0)/v.length:null,
+    lows:fits.filter(x=>x.analysis.low===k).length}; }).filter(d=>d.avg!=null);
+  const weakest=dims.reduce((m,d)=>!m||d.avg<m.avg?d:m,null), avg=fits.reduce((a,x)=>a+x.score,0)/fits.length;
+  const c=recapCache(), d=c&&c.data, name=k=>(DIMS.find(x=>x[0]===k)||[,k==="goal"?"Your goal":""])[1];
+  return `<div class="recap">
+    <div class="row"><span class="rc-kick">📊 Your style recap</span><span class="spacer"></span><span class="small muted">Last ${fits.length} fits · avg ${fmtScore(avg)}</span></div>
+    ${d?`<b class="rc-head">${esc(d.headline)}</b><p class="rc-sum">${esc(d.summary)}</p>`
+      :S.recapBusy?`<b class="rc-head">Reading your last ${fits.length} fits…</b><p class="rc-sum muted">Looking for the feedback that keeps coming up.</p>`
+      :S.recapErr?`<p class="small muted">${esc(S.recapErr)} <button class="link small" data-act="recapRefresh">Try again</button></p>`:""}
+    <div class="rc-bars">${dims.map(x=>`<div class="rc-bar ${x===weakest?"low":""}"><span class="rc-l">${esc(x.label.replace("Finishing details","Details").replace("Proportion & fit","Proportion").replace("Occasion fit","Occasion"))}</span><span class="mbar"><i style="width:${x.avg*10}%"></i></span><span class="rc-v">${fmtScore(x.avg)}</span></div>`).join("")}</div>
+    ${weakest?`<p class="small muted" style="margin:0">Biggest lever: <b>${esc(weakest.label)}</b>${weakest.lows?` · your lowest part in ${weakest.lows} of ${fits.length} fits`:""}</p>`:""}
+    ${d&&d.focus&&d.focus.length?`<div class="rc-focus">${d.focus.map((f,i)=>`<div class="rc-f"><span class="rc-n">${i+1}</span><span><b>${esc(f.title)}</b><span class="small">${esc(f.tip)}</span>${f.count?`<span class="small muted">Came up in ${f.count} of ${d.n||fits.length} fits${f.dimension&&name(f.dimension)?` · ${esc(name(f.dimension))}`:""}</span>`:""}</span></div>`).join("")}</div>`:""}
+    ${d&&!S.recapBusy?`<button class="link small muted rc-ref" data-act="recapRefresh">Refresh · updated ${esc(ago(new Date(c.at).toISOString()))}</button>`:""}
+  </div>`;
+}
+function recTile(r){
+  const f=S.fits.find(x=>x.id===r.fit_id), g=recGroup(r);
+  return `<button class="rtile2 ${r.kind}" data-key="rec-${esc(r.id)}" data-act="toggleRec" data-id="${esc(r.id)}">
+    <span class="rt-img">${f?`<img src="${esc(url("fits",f.thumb_path))}" alt="" loading="lazy">`:""}<span class="rt-badge" aria-hidden="true">${g[1]}</span></span>
+    <span class="rt-kind">${r.kind==="buy"?"Buy":"Tweak"}</span><b>${esc(r.title)}</b></button>`;
+}
+function recSheet(){
+  const r=S.openRec&&S.recs.find(z=>z.id===S.openRec); if(!r) return "";
+  const f=S.fits.find(x=>x.id===r.fit_id), g=recGroup(r);
+  return `<div class="sheetback" data-act="toggleRec" data-id="${esc(r.id)}"></div><div class="sheet recsheet ${r.kind}" role="dialog" aria-label="${esc(r.title)}">
+    <div class="row"><span class="rt-kind">${g[1]} ${esc(g[2])} · ${r.kind==="buy"?"Buy":"Tweak"}</span><span class="spacer"></span><button class="iconbtn" data-act="toggleRec" data-id="${esc(r.id)}" aria-label="Close">${ICON.x}</button></div>
+    <div class="rs-top">${f?`<img src="${esc(url("fits",f.thumb_path))}" alt="">`:""}<div><b class="rs-title">${esc(r.title)}</b>${r.detail?`<p class="small">${esc(r.detail)}</p>`:""}${r.category?`<span class="small muted">Saved from your ${esc(r.category)} fit${f?` · ${esc(longDate(f.created_at))}`:""}</span>`:""}</div></div>
+    <div class="row"><a class="btn sm primary" href="${esc(r.kind==="buy"?shopSearch(r.query||r.title):google(r.query||r.title))}" target="_blank" rel="noopener noreferrer">${r.kind==="buy"?"Shop it ↗":"See examples ↗"}</a>
+      ${f?`<button class="btn sm" data-act="openFit" data-id="${esc(f.id)}" data-from="saved">See the fit</button>`:""}
+      <span class="spacer"></span><button class="link small muted" data-act="removeRec" data-id="${esc(r.id)}">Remove</button></div></div>`;
+}
 function viewSaved(){
   const list=S.recs.filter(r=>S.ideasFilter==="all"||r.kind===S.ideasFilter);
   const nbuy=S.recs.filter(r=>r.kind==="buy").length;
+  queueMicrotask(()=>ensureRecap());
   let out=`<div class="stack"><div class="row"><h2>Recs</h2><span class="spacer"></span>${nbuy?`<button class="btn sm" data-act="shareBuys">${ICON.share} Share wishlist</button>`:""}</div>
-    <label class="switchrow" for="buyRecs"><span><b>Buy recommendations</b><span class="small muted">${S.buyRecs?"Each new fit gets one thing to buy, plus a tweak.":"Off. New fits only get a styling tweak."}</span></span>
-      <input type="checkbox" id="buyRecs" class="switch" role="switch" ${S.buyRecs?"checked":""}></label>
+    ${recapCard()}
+    <div class="row" style="margin-top:4px"><h3 style="margin:0">Saved recs</h3></div>
     <div class="chips" role="toolbar" aria-label="Filter ideas">${[["all","All"],["tweak","Tweaks"],["buy","Buys"]].map(([k,l])=>`<button class="chip ${S.ideasFilter===k?"on":""}" data-act="ideasFilter" data-f="${k}" aria-pressed="${S.ideasFilter===k}">${l} · ${k==="all"?S.recs.length:S.recs.filter(r=>r.kind===k).length}</button>`).join("")}</div>`;
-  if(!S.recs.length) out+=`<div class="empty"><b>No recs yet</b><p class="small muted">Heart a tweak or buy rec on any fit and it lands here, ready to look up.</p></div>`;
+  if(!S.recs.length) out+=`<div class="empty"><b>No saved recs yet</b><p class="small muted">Heart a tweak or buy rec on any fit and it lands here, sorted by type.</p></div>`;
   else if(!list.length) out+=`<div class="empty"><p class="small muted">No ${S.ideasFilter==="buy"?"buy":"tweak"} ideas saved yet.</p></div>`;
-  out+=wishSheet();
-  // A wallet-style stack: slim cards that overlap; tap one to open it.
-  if(list.length){
-    out+=`<div class="recstack">`;
-    for(const r of list){ const f=S.fits.find(x=>x.id===r.fit_id), open=S.openRec===r.id;
-      out+=`<div class="reccard ${r.kind} ${open?"open":""}" data-key="rec-${esc(r.id)}">
-        <button class="rechead" data-act="toggleRec" data-id="${esc(r.id)}" aria-expanded="${open}">
-          ${f?`<img src="${esc(url("fits",f.thumb_path))}" alt="">`:`<span class="recnoimg">${r.kind==="buy"?"🛍️":"✨"}</span>`}
-          <span class="rectext"><span class="reckind">${r.kind==="buy"?"Buy":"Tweak"}${r.category?` · ${esc(r.category)}`:""}</span><b>${esc(r.title)}</b></span>
-          <span class="recchev" aria-hidden="true">${open?"−":"+"}</span></button>
-        ${open?`<div class="recbody">${r.detail?`<p class="small">${esc(r.detail)}</p>`:""}
-          <div class="row"><a class="btn sm primary" href="${esc(google(r.query||r.title))}" target="_blank" rel="noopener noreferrer">${r.kind==="buy"?"Find it on Google":"See it on Google"}</a>
-          ${f?`<button class="btn sm" data-act="openFit" data-id="${esc(f.id)}" data-from="saved">See the fit</button>`:""}
-          <span class="spacer"></span><button class="link small muted" data-act="removeRec" data-id="${esc(r.id)}">Remove</button></div></div>`:""}
-      </div>`; }
-    out+=`</div>`;
-  }
+  // One swipeable rail per group, biggest group first.
+  const groups=new Map(); for(const r of list){ const g=recGroup(r); (groups.get(g)||groups.set(g,[]).get(g)).push(r); }
+  for(const [g,rs] of [...groups].sort((a,b)=>b[1].length-a[1].length))
+    out+=`<section class="recgroup"><div class="rg-head"><span class="rg-ic" aria-hidden="true">${g[1]}</span><b>${esc(g[2])}</b><span class="muted small">${rs.length}</span></div><div class="recrail">${rs.map(recTile).join("")}</div></section>`;
+  out+=`<label class="switchrow" for="buyRecs" style="margin-top:8px"><span><b>Buy recommendations</b><span class="small muted">${S.buyRecs?"Each new fit gets one thing to buy, plus a tweak.":"Off. New fits only get a styling tweak."}</span></span>
+      <input type="checkbox" id="buyRecs" class="switch" role="switch" ${S.buyRecs?"checked":""}></label>`;
+  out+=wishSheet()+recSheet();
   return out+"</div>";
 }
 
@@ -2276,9 +2339,10 @@ const ACT = {
     if(error){ toast("Couldn't remove the post."); return; } if(p) sb.storage.from("posts").remove([p.image_path, ...(p.plugs||[]).map(g=>g.img).filter(Boolean)]);
     S.posts=S.posts.filter(z=>z.id!==t.dataset.id); render(); toast("Post removed"); },
   toggleRec:t=>{ S.openRec = S.openRec===t.dataset.id ? null : t.dataset.id; render(); },
+  recapRefresh:()=>ensureRecap(true),
   removeRec:async t=>{ const r=S.recs.find(z=>z.id===t.dataset.id); if(!r) return;
     const { error } = await sb.from("saved_recs").delete().eq("id",r.id); if(error){ toast("Couldn't remove it."); return; }
-    S.recs=S.recs.filter(z=>z.id!==r.id);
+    S.recs=S.recs.filter(z=>z.id!==r.id); if(S.openRec===r.id) S.openRec=null;
     const f=S.fits.find(x=>x.id===r.fit_id); if(f&&(f.rec_fb||{})[r.kind]==="up"){ f.rec_fb={...f.rec_fb,[r.kind]:null}; sb.from("fits").update({rec_fb:f.rec_fb}).eq("id",f.id); }
     render(); },
   invite:async()=>{

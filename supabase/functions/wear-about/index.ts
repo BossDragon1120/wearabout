@@ -108,7 +108,7 @@ Rules you must follow:
 
 Go through this stylist checklist. For every check answer 1 (yes, clearly true in the photo) or 0 (no, or you can't tell). Judge each check on its own; don't let one strong piece lift every answer. Be fair, not generous: a typical good everyday outfit passes about two thirds of the checks.
 ${Object.entries(RUBRIC(cat, goal)).map(([k, list]) => `${k}:\n${list.map((c, i) => `  ${i + 1}. ${c}`).join("\n")}`).join("\n")}
-For each dimension also write a note of at most 14 words: what works, and the most useful thing a "0" points to.
+For each dimension also write a "note" of at most 12 words about the gap to a perfect 10: the one specific change that would turn a "0" check into a "1" (for example "A belt would define the waist and finish it."). If every check in that dimension passed, say in a few words what makes it a 10. Don't explain the score.
 
 "tweak": one change using things they likely already own (styling, tucking, cuffing, swapping a piece, layering, hair). It must turn one of the "0" checks into a "1", preferably in the dimension with the fewest checks passed. "title" at most 8 words, "detail" at most 30 words, "dimension" is that dimension's key.
 ${buy ? `"buy": {"item": the kind of item, described specifically without inventing a brand, "why": at most 25 words, "search": a 3-7 word Google search for it}.` : `"buy": null.`}
@@ -119,6 +119,18 @@ If no outfit is visible, reply {"error":"<short reason>"} instead.${closet}
 
 Reply with only JSON in this shape:
 {"dims":{"occasion_fit":{"checks":[1,1,1,0,1],"note":"..."},"cohesion":{"checks":[1,1,0,1,1],"note":"..."},"proportion":{"checks":[1,0,1,1,1],"note":"..."},"color":{"checks":[1,1,0,1,1],"note":"..."},"details":{"checks":[0,1,1,1,0],"note":"..."}${goal ? ',"goal":{"checks":[1,0,1],"note":"..."}' : ""}},"review":"...","badges":[],"tweak":{"title":"...","detail":"...","dimension":"details"},"buy":${buy ? '{"item":"...","why":"...","search":"..."}' : "null"},"items":[{"label":"...","type":"top","brand":null,"clear":true,"box":[0.3,0.2,0.7,0.55]${closet ? ',"match":null' : ""}}]}`;
+
+// The Recs page summary: the themes across someone's recent style notes. Text only, no photos.
+const DIM_NAMES: Record<string, string> = { occasion_fit: "Occasion fit", cohesion: "Cohesion", proportion: "Proportion & fit", color: "Color", details: "Finishing details", goal: "Style goal" };
+// deno-lint-ignore no-explicit-any
+const recapPrompt = (fits: any[]) => `You are the stylist inside WearAbout, an outfit-logging app. Below are the style notes from this person's recent outfits (newest first). Each line: occasion, score out of 10, then each part of the look with its score and note, then the tweak they were given.
+
+${fits.map((f, i) => `${i + 1}. ${f.category}, ${f.score}/10. ${Object.entries(f.dims).map(([k, d]: [string, any]) => `${DIM_NAMES[k] ?? k} ${d.score}: ${d.note}`).join(" | ")}${f.tweak ? ` | Tweak: ${f.tweak}` : ""}`).join("\n")}
+
+Write a short executive summary of the feedback this person keeps getting: the patterns that repeat across several outfits, not one-offs.
+Rules: use only what the notes say; never make anything up. Talk about clothes and styling only, never the person's body. Be warm, direct and specific. Write to them as "you".
+Reply with only JSON:
+{"headline": at most 10 words naming their biggest opportunity, "summary": at most 40 words on what is working and the one way they can most improve, "focus": [up to 3 items, most impactful first, each {"title": at most 6 words, "tip": at most 18 words, a concrete habit to try, "dimension": one of ${Object.keys(DIM_NAMES).join(", ")}, "count": how many of the outfits this came up in}]}`;
 
 function parseJson(text: string) {
   try { return JSON.parse(text); } catch { /* fall through */ }
@@ -146,14 +158,14 @@ function cleanBox(b: unknown): number[] | null {
 // deno-lint-ignore no-explicit-any
 function normalize(a: any, goal: string, refMap: Record<string, string> = {}, buyOn = true) {
   if (!a || typeof a !== "object" || a.error || !a.dims) throw new Error(a?.error ? String(a.error) : "No outfit found");
-  const dims: Record<string, { score: number; note: string; passed?: number; of?: number }> = {};
+  const dims: Record<string, { score: number; note: string; gap?: boolean; passed?: number; of?: number }> = {};
   let total = 0, low = "";
   for (const [k, w] of (goal ? DIMS_GOAL : DIMS)) {
     const d = a.dims[k] ?? {}, want = RUBRIC("", goal)[k].length;
     const checks = Array.isArray(d.checks) ? d.checks.slice(0, want).map((x: unknown) => (x === 1 || x === true || x === "1") ? 1 : 0) : null;
     // Checklist answers give the score; an old-style number is only a fallback.
     const sc = checks && checks.length === want ? fromChecks(checks) : clamp(Number(d.score) || 5, 1, 10);
-    dims[k] = { score: round1(sc), note: String(d.note ?? "").slice(0, 160), ...(checks && checks.length === want ? { passed: checks.reduce((x: number, y: number) => x + y, 0), of: want } : {}) };
+    dims[k] = { score: round1(sc), note: String(d.note ?? "").slice(0, 160), gap: true, ...(checks && checks.length === want ? { passed: checks.reduce((x: number, y: number) => x + y, 0), of: want } : {}) };
     total += sc * w;
     if (!low || sc < dims[low].score) low = k;
   }
@@ -183,7 +195,7 @@ async function askClaude(key: string, model: string, image: string, prompt: stri
     body: JSON.stringify({
       model, max_tokens: maxTokens,
       messages: [{ role: "user", content: [
-        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
+        ...(image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }] : []),
         { type: "text", text: prompt },
       ] }],
     }),
@@ -600,7 +612,8 @@ Deno.serve(async (req) => {
     const { data: st, error: stErr } = await admin.from("user_settings").select("ai_consent_at").eq("user_id", user.id).maybeSingle();
     if (!stErr && !(st && st.ai_consent_at)) return json(403, { error: "Please agree to photo analysis first." });
   }
-  if (!body.image || body.image.length > 8_000_000) return json(400, { error: "Missing or oversized photo." });
+  const isRecap = body.action === "recap";
+  if (!isRecap && (!body.image || body.image.length > 8_000_000)) return json(400, { error: "Missing or oversized photo." });
 
   const isBackdrop = body.action === "backdrop";
   const apiKey = Deno.env.get(isBackdrop ? "PHOTOROOM_API_KEY" : "ANTHROPIC_API_KEY");
@@ -624,6 +637,26 @@ Deno.serve(async (req) => {
   const detail = String(body.detail ?? "").slice(0, 60);
 
   if (isBackdrop) return backdrop(apiKey, body.image, body.mode === "themed" ? "themed" : "studio", category, detail);
+  if (isRecap) {
+    // deno-lint-ignore no-explicit-any
+    const fits = (Array.isArray(body.fits) ? body.fits : []).slice(0, 20).filter((f: any) => f && f.dims && typeof f.dims === "object").map((f: any) => ({
+      category: CATS.includes(String(f.category)) ? String(f.category) : "Everyday",
+      score: round1(clamp(Number(f.score) || 0, 0, 10)),
+      dims: Object.fromEntries(Object.entries(f.dims).filter(([k]) => DIM_NAMES[k]).map(([k, d]: [string, any]) => [k, { score: round1(clamp(Number(d?.score) || 0, 0, 10)), note: String(d?.note ?? "").replace(/[\n\r]/g, " ").slice(0, 160) }])),
+      tweak: f.tweak ? String(f.tweak).replace(/[\n\r]/g, " ").slice(0, 90) : "",
+    }));
+    if (fits.length < 3) return json(400, { error: "Score a few more fits first." });
+    try {
+      const out = parseJson(await askClaude(apiKey, Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5", "", recapPrompt(fits), 700));
+      // deno-lint-ignore no-explicit-any
+      const focus = (Array.isArray(out.focus) ? out.focus : []).slice(0, 3).filter((x: any) => x && x.title).map((x: any) => ({
+        title: String(x.title).slice(0, 60), tip: String(x.tip ?? "").slice(0, 160), dimension: DIM_NAMES[x.dimension] ? x.dimension : null, count: clamp(Math.round(Number(x.count) || 0), 0, fits.length) }));
+      return json(200, { headline: String(out.headline ?? "").slice(0, 90), summary: String(out.summary ?? "").slice(0, 300), focus, n: fits.length });
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      return json(status === 429 || status === 529 ? 503 : 502, { error: "Couldn't put your summary together. Try again." });
+    }
+  }
 
   const model = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
   const fast = Deno.env.get("CLAUDE_FAST_MODEL") ?? "claude-haiku-5-5";
