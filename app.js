@@ -1070,55 +1070,25 @@ async function toggleHeart(id){
 }
 
 /* --- ideas (hearted recs) --- */
-/* --- Item illustrations for recs: a flat drawing of the recommended piece, in its color --- */
+/* --- Recs visuals: a big emoji of the recommended piece on a tile tinted with its color --- */
 const REC_COLORS=[["black","#2B2A29"],["charcoal","#3F3F44"],["white","#F4F2EE"],["ivory","#F3EBDD"],["cream","#EFE4CC"],["beige","#D9C4A3"],["camel","#C08A50"],["tan","#C49A6C"],["cognac","#9A5A2E"],["brown","#7A5233"],["chocolate","#5A3A26"],["navy","#22325C"],["denim","#4D6C99"],["blue","#3E73C8"],["red","#C8342F"],["burgundy","#7A1F33"],["wine","#7A1F33"],["pink","#E58FAE"],["blush","#EDB9B5"],["green","#3E8B57"],["olive","#6E7140"],["sage","#9DB08C"],["yellow","#E8C13B"],["mustard","#C99A2A"],["orange","#E07A32"],["rust","#B5532A"],["purple","#7B55C7"],["lilac","#BCA6E0"],["gray","#8F8E8C"],["grey","#8F8E8C"],["silver","#B9BCC2"],["gold","#C9A646"],["leopard","#C49A5A"],["tortoiseshell","#7A4B2A"],["tortoise","#7A4B2A"],["nude","#D9AE94"],["straw","#D9BE84"],["khaki","#BBA77E"],["emerald","#1F7A55"],["cobalt","#2E5BD0"]];
-const ART={
-  top:'<path d="M30 18 42 13Q50 22 58 13L70 18 88 32 80 44 72 38V86H28V38L20 44 12 32Z"/>',
-  shirt:'<path d="M30 18 42 13 50 22 58 13 70 18 88 32 80 44 72 38V86H28V38L20 44 12 32Z"/><path class="ln" d="M50 22V86M42 13 50 26 58 13"/><g class="dt"><circle cx="50" cy="40" r="1.6"/><circle cx="50" cy="54" r="1.6"/><circle cx="50" cy="68" r="1.6"/></g>',
-  sweater:'<path d="M32 16Q50 27 68 16L84 24 92 68 82 70 74 42V88H26V42L18 70 8 68 16 24Z"/><path class="ln" d="M26 82H74M10 62 19 64M90 62 81 64M36 17Q50 30 64 17"/>',
-  jacket:'<path d="M30 14 50 30 70 14 86 22 92 78 80 80 74 44V90H26V44L20 80 8 78 14 22Z"/><path class="ln" d="M30 14 42 50 50 30 58 50 70 14M50 30V90"/><g class="dt"><circle cx="54" cy="62" r="1.8"/><circle cx="54" cy="74" r="1.8"/></g>',
-  coat:'<path d="M32 10 50 26 68 10 84 18 92 84 80 86 74 44V96H26V44L20 86 8 84 16 18Z"/><path class="ln" d="M32 10 42 44 50 26 58 44 68 10M50 26V96M26 60H74"/>',
-  pants:'<path d="M30 10H70L76 92H56L50 34 44 92H24Z"/><path class="ln" d="M29 20H71M50 20V34"/>',
-  skirt:'<path d="M34 16H66L80 84Q50 92 20 84Z"/><path class="ln" d="M33 26H67M42 26 38 86M58 26 62 86"/>',
-  dress:'<path d="M38 8H42Q50 16 58 8H62L64 30Q60 36 62 40L80 92Q50 98 20 92L38 40Q40 36 36 30Z"/><path class="ln" d="M37 40H63"/>',
-  boots:'<path d="M34 12H58V58L84 68Q93 72 91 84H34Z"/><path class="ln" d="M34 78H91M34 24H58"/><rect class="dk" x="34" y="84" width="14" height="8" rx="1"/>',
-  sneakers:'<path d="M8 72Q9 52 26 50L46 44Q58 58 76 60Q92 62 92 74V78H8Z"/><path class="ln" d="M8 72H92M40 50 46 58M46 47 52 55M52 46 58 54"/><path class="dk" d="M8 78H92V84H8Z"/>',
-  heels:'<path d="M8 76C8 66 22 62 36 62C50 62 62 54 72 46L86 42C91 42 91 49 88 53L84 56 76 62C62 70 46 78 30 78Z"/><path class="dk" d="M84 55 83 90H79L77 61Z"/>',
-  hoops:'<g class="nofill gold" stroke-width="6"><circle cx="29" cy="52" r="18"/><circle cx="71" cy="52" r="18"/></g>',
-  shoes:'<path d="M8 66Q12 54 32 54Q54 56 70 50Q92 48 92 64V74H8Z"/><path class="ln" d="M60 52Q66 60 76 56M8 70H92"/>',
-  bag:'<path class="nofill" d="M34 42Q34 16 50 16Q66 16 66 42" stroke-width="5"/><path d="M16 40H84L78 90H22Z"/><rect class="dk" x="44" y="48" width="12" height="8" rx="2"/>',
-  belt:'<path d="M6 44H94V60H6Z"/><path class="ln" d="M8 48H92M8 56H92" stroke-dasharray="3 3"/><rect class="nofill gold" x="40" y="38" width="22" height="28" rx="4" stroke-width="5"/><path class="gold" d="M51 41V63" stroke-width="4"/>',
-  earrings:'<g class="nofill gold" stroke-width="4"><circle cx="32" cy="20" r="6"/><circle cx="68" cy="20" r="6"/></g><path d="M32 26C20 46 20 68 32 86 44 68 44 46 32 26ZM68 26C56 46 56 68 68 86 80 68 80 46 68 26Z"/>',
-  necklace:'<path class="nofill gold" d="M18 10Q50 70 82 10" stroke-width="3" stroke-dasharray="1 4" stroke-linecap="round"/><path d="M50 52 60 66 50 82 40 66Z"/>',
-  watch:'<path class="dk" d="M40 6H60V30H40ZM40 70H60V94H40Z"/><circle cx="50" cy="50" r="22"/><circle class="face" cx="50" cy="50" r="16"/><path class="ln" d="M50 50V40M50 50 57 54"/>',
-  bracelet:'<ellipse class="nofill" cx="50" cy="52" rx="34" ry="22" stroke-width="9"/><ellipse class="nofill gold" cx="50" cy="52" rx="34" ry="22" stroke-width="2"/>',
-  scarf:'<path d="M28 10Q50 22 72 10L68 40Q58 50 62 90L50 88 52 46H46L44 90 32 88Q38 50 32 40Z"/><path class="ln" d="M33 18Q50 28 67 18M50 88V96M56 89V96M38 89V96M44 90V96"/>',
-  hat:'<ellipse cx="50" cy="70" rx="44" ry="12"/><path d="M28 68Q28 30 50 30Q72 30 72 68Z"/><path class="dk" d="M28 58H72V66H28Z"/>',
-  sunglasses:'<path class="nofill" d="M8 40H92M46 46Q50 40 54 46" stroke-width="4"/><path d="M12 40H44Q46 64 28 64Q12 64 12 40ZM56 40H88Q88 64 72 64Q54 64 56 40Z"/>',
-  tuck:'<path d="M30 10 42 6Q50 14 58 6L70 10 86 22 78 34 72 30V50H28V30L22 34 14 22Z"/><path class="pt" d="M30 50H70L76 96H56L50 66 44 96H24Z"/><path class="ln" d="M28 50H72M40 50 44 42M56 50 53 43"/>',
-  sleeves:'<path d="M30 18 42 13Q50 22 58 13L70 18 88 40 78 50 72 42V86H28V42L22 50 12 40Z"/><path class="dk" d="M80 34 90 42 82 52 72 44ZM20 34 10 42 18 52 28 44Z"/>',
-  palette:'<path d="M50 10C26 10 10 28 10 48 10 70 28 86 46 86 54 86 56 80 52 74 48 68 52 62 60 62H72C84 62 90 54 90 44 90 24 72 10 50 10Z"/><circle class="s1" cx="32" cy="40" r="7"/><circle class="s2" cx="50" cy="28" r="7"/><circle class="s3" cx="70" cy="36" r="7"/><circle class="s4" cx="30" cy="62" r="6"/>',
-  sparkle:'<path d="M50 8 58 40 90 50 58 60 50 92 42 60 10 50 42 40Z"/>',
-};
-const ART_DEFAULT={top:"#EDE6DA",shirt:"#F4F2EE",sweater:"#E9DCC4",jacket:"#3F3F44",coat:"#C08A50",pants:"#4D6C99",skirt:"#2B2A29",dress:"#2B2A29",boots:"#5A3A26",sneakers:"#F4F2EE",heels:"#2B2A29",shoes:"#7A5233",bag:"#9A5A2E",belt:"#7A5233",earrings:"#C9A646",necklace:"#C9A646",watch:"#C9A646",bracelet:"#C9A646",scarf:"#C8342F",hat:"#C49A6C",hoops:"#C9A646",sunglasses:"#2B2A29",tuck:"#F4F2EE",sleeves:"#F4F2EE",palette:"#F4F2EE",sparkle:"#C9A646"};
-const ART_RULES=[["sunglasses",/sunglass|shades/],["hoops",/hoop/],["earrings",/earring|studs?\b/],["necklace",/necklace|pendant|chain/],["watch",/watch\b/],["bracelet",/bracelet|bangle|cuff bracelet|\bring\b/],["belt",/\bbelt/],["bag",/\bbag|tote|clutch|purse|crossbody/],["scarf",/scarf|bandana/],["hat",/\bhat\b|\bcap\b|beanie|beret/],["boots",/boot/],["sneakers",/sneaker|trainer/],["heels",/heel|pump|stiletto|slingback/],["shoes",/shoe|loafer|flat|mule|sandal|oxford|slipper/],["coat",/coat|trench|parka|puffer/],["jacket",/jacket|blazer|cardigan|shacket|overshirt|vest/],["dress",/dress|jumpsuit|romper/],["skirt",/skirt/],["pants",/jean|pant|trouser|chino|legging|shorts/],["sweater",/sweater|knit|jumper|turtleneck|crewneck|hoodie/],["shirt",/shirt|blouse|button-down|button-up|oxford shirt/],["top",/\btee\b|t-shirt|\btop\b|tank|cami|bodysuit|polo/]];
-function recArt(r){
+// [emoji, words that point to it, the tile's tint when the rec names no color]
+const REC_EMOJI=[["🕶️",/sunglass|shades/,"#8F8E8C"],["💎",/earring|hoop|studs?\b|bracelet|bangle/,"#C9A646"],["📿",/necklace|pendant|chain|pearls?/,"#C9A646"],["💍",/\bring\b/,"#C9A646"],["⌚",/watch\b/,"#C9A646"],
+  ["👛",/clutch|wallet|coin purse/,"#C8342F"],["🎒",/backpack/,"#6E7140"],["👜",/\bbag|tote|purse|crossbody|satchel|hobo/,"#9A5A2E"],["🧣",/scarf|bandana/,"#C8342F"],["🧢",/\bcap\b|beanie/,"#3E73C8"],["👒",/\bhat\b|beret|fedora/,"#C49A6C"],
+  ["🧤",/glove/,"#7A5233"],["🧦",/sock/,"#8F8E8C"],["👢",/boot/,"#5A3A26"],["👟",/sneaker|trainer|running shoe/,"#8F8E8C"],["👠",/heel|pump|stiletto|slingback/,"#C8342F"],["👡",/sandal|slide/,"#C49A6C"],["🥿",/ballet|\bflats?\b|mule/,"#7B55C7"],["👞",/shoe|loafer|oxford|brogue|derby/,"#7A5233"],
+  ["🩱",/swimsuit|one-piece|swim/,"#3E73C8"],["👙",/bikini/,"#E58FAE"],["🧥",/coat|trench|parka|puffer|jacket|blazer|cardigan|shacket|overshirt|vest/,"#7A5233"],["👗",/dress|jumpsuit|romper|skirt/,"#7B55C7"],["🩳",/shorts/,"#4D6C99"],["👖",/jean|pant|trouser|chino|legging|\bbelt/,"#4D6C99"],
+  ["👔",/button-down|button-up|oxford shirt|collared/,"#3E73C8"],["👚",/sweater|knit|jumper|turtleneck|crewneck|blouse|cardigan|hoodie/,"#E58FAE"],["👕",/shirt|\btee\b|t-shirt|\btop\b|tank|cami|bodysuit|polo|tuck|sleeve/,"#3E73C8"]];
+function recLook(r){
   const t=`${r.title||""}`.toLowerCase(), all=`${t} ${(r.detail||"").toLowerCase()}`;
-  let k=null;
-  if(r.kind!=="buy"){ if(/tuck/.test(t)) k="tuck"; else if(/roll|cuff|push up|sleeve/.test(t)) k="sleeves"; }
-  if(!k) for(const [name,re] of ART_RULES) if(re.test(t)){ k=name; break; }
-  if(!k&&r.kind!=="buy"&&/colou?r|palette|tone|pop/.test(all)) k="palette";
-  if(!k) for(const [name,re] of ART_RULES) if(re.test(all)){ k=name; break; }
-  k=k||"sparkle";
-  const hit=REC_COLORS.find(([w])=>new RegExp(`\\b${w}\\b`).test(t));
-  const c=hit?hit[1]:ART_DEFAULT[k];
-  return {k,c};
+  let hit=REC_EMOJI.find(([,re])=>re.test(t));
+  if(!hit&&r.kind!=="buy"&&/colou?r|palette|tone|pop\b/.test(all)) hit=["🎨",null,"#E8C13B"];
+  if(!hit) hit=REC_EMOJI.find(([,re])=>re.test(all));
+  if(!hit) hit=[r.kind==="buy"?"🛍️":"✨",null,r.kind==="buy"?"#C9A646":"#7B55C7"];
+  const col=REC_COLORS.find(([w])=>new RegExp(`\\b${w}\\b`).test(t));
+  return {e:hit[0], c:col?col[1]:hit[2]};
 }
-function recArtSvg(r){
-  const {k,c}=recArt(r);
-  return `<svg class="art" viewBox="0 0 100 100" aria-hidden="true" style="--c:${c}">${ART[k]}</svg>`;
-}
-const recArtBg = r => `color-mix(in srgb, ${recArt(r).c} 16%, #FBF8F3)`;
+const recArtSvg = r => `<span class="remoji" aria-hidden="true">${recLook(r).e}</span>`;
+const recArtBg = r => `color-mix(in srgb, ${recLook(r).c} 22%, #FBF8F3)`;
 /* --- Recs: a recap of the feedback you keep getting, then saved recs grouped into rails --- */
 const REC_GROUPS=[
   ["styling","✂️","Fit & styling",/\b(tuck|roll|cuff|hem|tailor|crop|sleeve|button|drape|untuck|half-tuck|french tuck|layer it|push up|proportion)/i],
