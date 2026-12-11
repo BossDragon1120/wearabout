@@ -790,3 +790,11 @@ button.mb{width:100%;border:0;background:none;font:inherit;color:inherit;text-al
 .reccard.tinted .recswatch{background:var(--rc)}
 .recbody{padding-left:48px}
 .rg-head b{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+/* Milestone celebration */
+.mssheet{text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.mssheet h3{margin:4px 0 0;font-size:24px;text-transform:none;letter-spacing:0;color:var(--ink)}
+.mssheet p{margin:0;max-width:32ch}
+.ms-ask{margin-top:4px!important}
+.ms-badge{width:92px;height:92px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(from 200deg,var(--accent),#ff5a6e,var(--gold),var(--accent));animation:pop .5s cubic-bezier(.2,1.5,.4,1)}
+.ms-badge span{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;background:var(--surface);font-family:var(--display);font-weight:800;font-size:34px;color:var(--accent)}
+.mssheet .btn{margin-top:6px}

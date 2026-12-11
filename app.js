@@ -332,7 +332,7 @@ function render(){
   const prev=S.renderedView; S.renderedView=v+"|"+(S.flow?S.flow.step:"")+"|"+(S.fitId||"")+"|"+(S.itemId||"");
   if(prev!==S.renderedView) S.dimOpen=null;   // each fit's score opens with all notes closed
   const html = v==="flow"?(S.flow&&S.flow.step==="result"?viewResult():viewFlow()) : v==="fit"?viewFit() : v==="share"?viewShare() : v==="feed"?viewFeed() : v==="saved"?viewSaved() : v==="friends"?viewFriends() : v==="profile"?viewProfile() : v==="reports"?viewReports() : v==="closet"?viewCloset() : v==="item"?viewItem() : viewHome();
-  const sheets = consentSheet() + (v==="feed" ? reportSheet()+blockSheet()+answerSheet() : "");
+  const sheets = consentSheet() + (v==="feed" ? reportSheet()+blockSheet()+answerSheet() : "") + (v==="home" ? milestoneSheet() : "");
   // A different screen starts fresh (so old open panels don't carry over); the same screen updates in place.
   if(prev!==S.renderedView) m.innerHTML=html+sheets; else setHTML(m, html+sheets);
   if(v==="share") drawShare();
@@ -1640,6 +1640,28 @@ async function saveAvatar(){
     S.avatarEdit=null; render(); toast("Photo saved");
   } catch(e){ console.error(e); a.busy=false; render(); drawAvatar(); toast("Couldn't save your photo. Try again."); }
 }
+/* --- Milestones: celebrate 10 outfits logged (then 25, 50, 100) once, and invite a friend along --- */
+const MILESTONES=[10,25,50,100];
+const MS_KEY=()=>"wa_milestone_"+S.uid;
+function milestoneDue(){
+  if(!S.loaded||!S.uid||S.flow) return 0;
+  const n=S.fits.length, hit=[...MILESTONES].reverse().find(m=>n>=m); if(!hit) return 0;
+  let seen=0; try { seen=Number(localStorage.getItem(MS_KEY()))||0; } catch {}
+  return hit>seen?hit:0;
+}
+function milestoneSheet(){
+  const m=milestoneDue(); if(!m) return "";
+  if(S.msShown!==m){ S.msShown=m; setTimeout(celebrate,250); }
+  const closet=S.closet.length, line={10:"Ten looks in. You're building a real habit.",25:"Twenty-five looks. Your style story is taking shape.",50:"Fifty looks logged. That's serious dedication.",100:"One hundred looks. Legendary."}[m];
+  return `<div class="sheetback" data-act="msClose"></div><div class="sheet mssheet" role="dialog" aria-label="${m} outfits logged">
+    <div class="ms-badge" aria-hidden="true"><span>${m}</span></div>
+    <h3>🎉 ${m} outfits logged!</h3>
+    <p>${line}${closet?` Your closet has ${closet} piece${closet===1?"":"s"} in it now.`:""}</p>
+    <p class="ms-ask"><b>Style is more fun with friends.</b> Want to invite someone to log their looks with you?</p>
+    <button class="btn primary block lg" data-act="msInvite">${ICON.share} Invite a friend</button>
+    <button class="link small muted" data-act="msClose">Maybe later</button></div>`;
+}
+function msDone(){ const m=milestoneDue(); if(m) try { localStorage.setItem(MS_KEY(), String(m)); } catch {} S.msShown=0; }
 // A short confetti burst for the first fit. Skipped for people who prefer less motion.
 function celebrate(){
   if(matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -2337,6 +2359,8 @@ const ACT = {
     S.recs=S.recs.filter(z=>z.id!==r.id); if(S.openRec===r.id) S.openRec=null;
     const f=S.fits.find(x=>x.id===r.fit_id); if(f&&(f.rec_fb||{})[r.kind]==="up"){ f.rec_fb={...f.rec_fb,[r.kind]:null}; sb.from("fits").update({rec_fb:f.rec_fb}).eq("id",f.id); }
     render(); },
+  msClose:()=>{ msDone(); render(); },
+  msInvite:()=>{ msDone(); render(); ACT.invite(); },
   invite:async()=>{
     const code=S.profile&&S.profile.friend_code; if(!code) return;
     // A fresh private token per invite; saved in the background so the share sheet opens right away.
