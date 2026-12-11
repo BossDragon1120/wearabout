@@ -108,7 +108,9 @@ Rules you must follow:
 
 Go through this stylist checklist. For every check answer 1 (yes, clearly true in the photo) or 0 (no, or you can't tell). Judge each check on its own; don't let one strong piece lift every answer. Be fair, not generous: a typical good everyday outfit passes about two thirds of the checks.
 ${Object.entries(RUBRIC(cat, goal)).map(([k, list]) => `${k}:\n${list.map((c, i) => `  ${i + 1}. ${c}`).join("\n")}`).join("\n")}
-For each dimension also write a "note" of at most 12 words about the gap to a perfect 10: the one specific change that would turn a "0" check into a "1" (for example "A belt would define the waist and finish it."). If every check in that dimension passed, say in a few words what makes it a 10. Don't explain the score.
+Answer every check first. The notes come after and must never change a check: don't mark a check 1 just to have nothing to say.
+A perfect dimension (every check 1) is rare and should be obvious from the photo.
+Then for each dimension write a "note" of at most 12 words about the gap to a perfect 10: the one specific change that would turn one of its "0" checks into a "1" (for example "A belt would define the waist and finish it."). Only if every check in that dimension is 1, say in a few words what makes it a 10. Don't explain the score.
 
 "tweak": one change using things they likely already own (styling, tucking, cuffing, swapping a piece, layering, hair). It must turn one of the "0" checks into a "1", preferably in the dimension with the fewest checks passed. "title" at most 8 words, "detail" at most 30 words, "dimension" is that dimension's key.
 ${buy ? `"buy": {"item": the kind of item, described specifically without inventing a brand, "why": at most 25 words, "search": a 3-7 word Google search for it}.` : `"buy": null.`}
