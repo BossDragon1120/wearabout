@@ -798,3 +798,9 @@ button.mb{width:100%;border:0;background:none;font:inherit;color:inherit;text-al
 .ms-badge{width:92px;height:92px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(from 200deg,var(--accent),#ff5a6e,var(--gold),var(--accent));animation:pop .5s cubic-bezier(.2,1.5,.4,1)}
 .ms-badge span{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;background:var(--surface);font-family:var(--display);font-weight:800;font-size:34px;color:var(--accent)}
 .mssheet .btn{margin-top:6px}
+.rc-lever{position:relative;padding-right:84px}
+.rc-emo{position:absolute;right:14px;top:50%;width:58px;height:58px;margin-top:-29px;border-radius:50%;display:grid;place-items:center;font-size:30px;background:var(--gold-soft);box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 35%,transparent);animation:levpop .6s cubic-bezier(.2,1.6,.4,1) .15s both}
+.rc-emo i{position:absolute;top:-8px;right:-6px;font-size:18px;font-style:normal;animation:twinkle 2.4s ease-in-out infinite}
+@keyframes levpop{from{transform:scale(.3) rotate(-20deg);opacity:0}to{transform:none;opacity:1}}
+@keyframes twinkle{0%,100%{transform:scale(.8) rotate(0);opacity:.6}50%{transform:scale(1.15) rotate(20deg);opacity:1}}
+@media (prefers-reduced-motion:reduce){.rc-emo,.rc-emo i{animation:none}}
