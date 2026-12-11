@@ -1119,7 +1119,7 @@ function recapCard(){
     <div class="row"><span class="rc-kick">📊 Your style recap</span><span class="spacer"></span><span class="small muted">${fits.length} fits · avg ${fmtScore(avg)}</span>${d&&!S.recapBusy?`<button class="iconbtn rc-ref" data-act="recapRefresh" aria-label="Refresh your recap (updated ${esc(ago(new Date(c.at).toISOString()))})" title="Refresh">↻</button>`:""}</div>
     ${weakest?`<div class="rc-lever"><span class="rc-emo" aria-hidden="true">${({occasion_fit:"🎯",cohesion:"🧩",proportion:"📐",color:"🎨",details:"💎"})[weakest.k]||"✨"}<i>↑</i></span><span class="rc-ll">📈 Work on this next</span><b class="rc-lv">${esc(weakest.label)}</b>
       <span class="small">Your lowest-scoring area: <b>${fmtScore(weakest.avg)}</b> vs. <b>${fmtScore(avg)}</b> overall. Small changes here will raise your scores the most.</span></div>`:""}
-    ${top.length?`<div class="rc-focus"><span class="rc-ll">Top ${top.length===1?"rec":"two recs"}</span>${top.map((f,i)=>`<div class="rc-f"><span class="rc-n">${i+1}</span><span><b>${esc(f.title)}${f.count?` <span class="rc-cnt">${f.count} of ${d.n||fits.length} fits</span>`:""}</b><span class="small">${esc(f.tip)}</span></span></div>`).join("")}</div>`
+    ${top.length?`<div class="rc-focus">${top.map((f,i)=>`<div class="rc-f"><span class="rc-n">${i+1}</span><span><b>${esc(f.title)}${f.count?` <span class="rc-cnt">${f.count} of ${d.n||fits.length} fits</span>`:""}</b><span class="small">${esc(f.tip)}</span></span></div>`).join("")}</div>`
       :S.recapBusy?""
       :S.recapErr?`<p class="small muted" style="margin:0">${esc(S.recapErr)} <button class="link small" data-act="recapRefresh">Try again</button></p>`:""}
   </div>`;
