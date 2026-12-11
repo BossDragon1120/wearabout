@@ -656,6 +656,7 @@ button.mb{width:100%;border:0;background:none;font:inherit;color:inherit;text-al
 .pcact{font:inherit;font-size:13px;font-weight:700;border-radius:999px;padding:6px 10px;border:0;cursor:pointer;text-decoration:none;line-height:1.2}
 .pcact.primary{background:color-mix(in srgb,var(--accent) 14%,var(--surface));color:var(--accent)}
 .pcact.shop{background:var(--gold-soft);color:var(--ink)}
+.pcact.similar{background:none;color:var(--ink);padding:2px 0;font-weight:600;font-size:12px;white-space:nowrap;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .pcact.done{background:var(--chip);color:var(--muted);cursor:default}
 .pcact.quiet{padding-left:0;color:var(--muted);font-weight:500;cursor:default}
 .pcnote{font-size:13px;font-style:italic;color:var(--muted)}

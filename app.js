@@ -100,6 +100,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const safeUrl = u => /^https?:\/\/[^\s"'<>]+$/i.test(String(u||"").trim()) ? String(u).trim() : "";
 const google = q => "https://www.google.com/search?q=" + encodeURIComponent(q);
+const shopSearch = q => "https://www.google.com/search?tbm=shop&q=" + encodeURIComponent(q);
 const fmtScore = n => (Math.round(n*10)%10===0) ? String(Math.round(n)) : Number(n).toFixed(1);
 function localDate(d=new Date()){ const p=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function addDays(ds,n){ const [y,m,d]=ds.split("-").map(Number); return localDate(new Date(y,m-1,d+n)); }
@@ -1017,7 +1018,9 @@ function piecesPanel(p){
     else { const a=asks.find(x=>x.asker===S.uid);
       if(a&&a.answered_at) act=`<a class="pcact shop" href="${esc(google([a.answer_brand,q.label].filter(Boolean).join(" ")))}" target="_blank" rel="noopener noreferrer">${a.answer_brand?esc(a.answer_brand)+" · ":""}Shop it ↗</a>${a.answer_note?`<span class="pcnote">“${esc(a.answer_note)}”</span>`:""}`;
       else if(a) act=`<span class="pcact done">Asked ✓</span>`;
-      else if(allow) act=`<button class="pcact primary" data-act="askPiece" data-id="${esc(p.id)}" data-i="${i}">💜 Where's it from?</button>`; }
+      else if(allow) act=`<button class="pcact primary" data-act="askPiece" data-id="${esc(p.id)}" data-i="${i}">💜 Where's it from?</button>`;
+      // Every piece gets a quick way to shop the look, even before you know the brand.
+      if(!(a&&a.answered_at)) act+=`<a class="pcact similar" href="${esc(shopSearch(q.label))}" target="_blank" rel="noopener noreferrer">Shop similar ↗</a>`; }
     // A piece the poster plugged (or answered publicly) gets a gold outline and a 💛 badge.
     return `<div class="pcard ${pub?"plugged":""}">${pub?`<span class="pcfave">💛 Fave</span>`:""}${img?`<img src="${esc(img)}" alt="" loading="lazy">`:`<span class="pcnoimg" aria-hidden="true">👕</span>`}<span class="pclabel">${esc(q.label)}</span>${act}</div>`;
   }).join("");
