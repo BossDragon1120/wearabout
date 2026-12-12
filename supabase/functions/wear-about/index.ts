@@ -29,7 +29,7 @@ const json = (status: number, body: unknown) =>
 
 /* ------------------------------------------------------------------ shared lists */
 
-const CATS = ["Casual/Hangout", "Errands", "Office", "WFH", "Active/Workout", "Night Out", "Work Event",
+const CATS = ["Casual/Hangout", "Errands", "Office", "WFH", "Around the House", "Active/Workout", "Night Out", "Work Event",
   "Get Fancy", "Travel Day", "Festival", "Beach/Resort"];
 const DIMS: [string, number][] = [["occasion_fit", .30], ["cohesion", .20], ["proportion", .20], ["color", .20], ["details", .10]];
 // With a personal style goal, the goal takes 10%: 5 points from occasion fit and 5 from color.
@@ -89,6 +89,7 @@ const ITEM_TYPES = ["top", "bottom", "dress", "jacket", "outerwear", "shoes", "b
 const guessPrompt = () => `This photo shows a person's outfit. Guess what occasion they are dressed for, based only on the clothing, shoes and accessories you can see.
 Ignore the person entirely: their face (which may be covered on purpose), body, skin, hair and anything else about who they are.
 Choose exactly one category from this list: ${CATS.join(", ")}.
+"Around the House" means relaxing at home: loungewear, sweats, cozy knits, slippers. Not working (WFH), not working out, not out running errands.
 If the photo doesn't clearly suggest one, still pick the closest and mark confidence "low".
 Reply with only JSON: {"category":"<one category from the list, spelled exactly>","confidence":"high"|"medium"|"low"}`;
 
@@ -281,6 +282,7 @@ const SCENES: Record<string, string> = {
   "Casual/Hangout": "a cozy neighborhood cafe with warm window light",
   "Errands": "a quiet tree-lined city sidewalk with small shopfronts",
   "WFH": "a bright minimal living room with plants and soft daylight",
+  "Around the House": "a cozy living room with a soft throw on the sofa and warm lamp light",
   "Office": "a modern office lobby in soft neutral tones",
   "Work Event": "an elegant conference venue foyer with warm lighting",
   "Get Fancy": "an elegant venue with soft warm evening light",
@@ -426,7 +428,7 @@ async function sendPush(admin: any, v: Vapid, sub: { endpoint: string; p256dh: s
   } catch (e) { console.error("push", String(e)); }
 }
 
-const OCC_WORD: Record<string, string> = { "Casual/Hangout": "", "Active/Workout": "workout ", "Beach/Resort": "beach ", "Get Fancy": "dressed-up ", "Travel Day": "travel ", "Work Event": "work event ", "Night Out": "night out ", "Errands": "", "WFH": "WFH ", "Office": "office ", "Festival": "festival " };
+const OCC_WORD: Record<string, string> = { "Casual/Hangout": "", "Active/Workout": "workout ", "Beach/Resort": "beach ", "Get Fancy": "dressed-up ", "Travel Day": "travel ", "Work Event": "work event ", "Night Out": "night out ", "Errands": "", "WFH": "WFH ", "Around the House": "lounge ", "Office": "office ", "Festival": "festival " };
 
 // Called by the database (see 008_notifications.sql) when a post or friendship is added.
 // It only trusts what it re-reads from the database, and each person gets at most one per friend, per kind, per day.

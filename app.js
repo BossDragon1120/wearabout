@@ -30,7 +30,7 @@ async function shareOut({ text="", title="WearAbout", blob=null, filename="weara
   return "unsupported";
 }
 const TERMS_VERSION = "2026-11-10";   // bump when the Terms or Privacy Policy change in an important way
-const CATS = ["Casual/Hangout","Errands","Office","WFH","Active/Workout","Night Out","Work Event","Get Fancy","Travel Day","Festival","Beach/Resort"];
+const CATS = ["Casual/Hangout","Errands","Office","WFH","Around the House","Active/Workout","Night Out","Work Event","Get Fancy","Travel Day","Festival","Beach/Resort"];
 const DIMS = [["occasion_fit","Occasion fit",.30],["cohesion","Cohesion",.20],["proportion","Proportion & fit",.20],["color","Color",.20],["details","Finishing details",.10]];
 const DIMS_GOAL = [["occasion_fit","Occasion fit",.25],["cohesion","Cohesion",.20],["proportion","Proportion & fit",.20],["color","Color",.15],["details","Finishing details",.10],["goal","Your goal",.10]];
 const dimsFor = goal => goal ? DIMS_GOAL : DIMS;
@@ -42,7 +42,7 @@ const ACCESSORY_TYPES = ["accessory","hat","eyewear","scarf","belt"];
 const CLOSET_GROUPS = [["Tops",["top"]],["Bottoms",["bottom"]],["Dresses",["dress"]],["Jackets",["jacket"]],["Outerwear",["outerwear"]],["Shoes",["shoes"]],["Bags",["bag"]],["Accessories",ACCESSORY_TYPES],["Other",["other"]]];
 const BEST = 8;
 const TYPE_LABEL = {top:"Tops",bottom:"Bottoms",dress:"Dresses",jacket:"Jackets",outerwear:"Outerwear",shoes:"Shoes",bag:"Bags",accessory:"Accessories",belt:"Belts",hat:"Hats",scarf:"Scarves",eyewear:"Eyewear",other:"Other"};
-const CAT_EMOJI = {"Beach/Resort":"🏖️","Travel Day":"✈️","Active/Workout":"🏃","Casual/Hangout":"☕","Errands":"🛍️","WFH":"🏠","Office":"💼","Work Event":"🎤","Get Fancy":"🥂","Night Out":"🌙","Festival":"🎪"};
+const CAT_EMOJI = {"Beach/Resort":"🏖️","Travel Day":"✈️","Active/Workout":"🏃","Casual/Hangout":"☕","Errands":"🛍️","WFH":"🏠","Around the House":"🛋️","Office":"💼","Work Event":"🎤","Get Fancy":"🥂","Night Out":"🌙","Festival":"🎪"};
 const TAG_SVG = '<svg viewBox="0 0 24 14" width="24" height="14" aria-hidden="true"><path d="M8.4 1H20.6A2.4 2.4 0 0 1 23 3.4v7.2a2.4 2.4 0 0 1-2.4 2.4H8.4C5 13 1.6 9.6 1.6 7S5 1 8.4 1Z" fill="#F2C690"/><circle cx="6.6" cy="7" r="1.3" fill="#FFF7EC"/></svg>';
 const ICON = {
   hanger:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.6 6.4A2.4 2.4 0 1 1 12 8.8v1.6"/><path d="M12 10.4 2.8 17.2a.9.9 0 0 0 .5 1.6h17.4a.9.9 0 0 0 .5-1.6Z"/></svg>',
@@ -810,7 +810,7 @@ const CHAT_HOURS=24;
 // A ready-made, natural line to invite a chat, so there's nothing to type. Picked from the caption when
 // it mentions something specific, otherwise from the occasion. You can tap another or write your own.
 // Lines turn the invitation outward: a quick note on what you're up to, then a question about them.
-const OCC_LINE={"Casual/Hangout":"How's your week going? Tell me!","Errands":"Running around today. What are you up to?","Office":"Coffee break? Tell me about your day","WFH":"Working from home. How's your day going?","Active/Workout":"Just worked out! What's keeping you moving?","Night Out":"Out tonight! What are you up to?","Work Event":"At an event. How's your week been?","Get Fancy":"All dressed up! What's new with you?","Travel Day":"On the move. Where are you these days?","Festival":"At the festival! What are you listening to lately?","Beach/Resort":"Beach day! What's your next adventure?"};
+const OCC_LINE={"Casual/Hangout":"How's your week going? Tell me!","Errands":"Running around today. What are you up to?","Office":"Coffee break? Tell me about your day","WFH":"Working from home. How's your day going?","Around the House":"Cozy day at home. What are you up to?","Active/Workout":"Just worked out! What's keeping you moving?","Night Out":"Out tonight! What are you up to?","Work Event":"At an event. How's your week been?","Get Fancy":"All dressed up! What's new with you?","Travel Day":"On the move. Where are you these days?","Festival":"At the festival! What are you listening to lately?","Beach/Resort":"Beach day! What's your next adventure?"};
 const CAPTION_LINES=[[/\b(happy hour|wine|cocktails?|drinks)\b/,"Happy hour! What are you sipping on? 🍷"],[/\b(concert|show|band|gig|festival|tour)\b/,"At a show! What are you listening to? 🎶"],[/\b(game|match|stadium|giants|warriors|niners|49ers)\b/,"At the game! Who are you rooting for?"],[/\b(brunch)\b/,"Brunch! What's new with you?"],[/\b(wedding)\b/,"Wedding day! Tell me your news"],[/\b(birthday|bday)\b/,"Birthday plans! What's new with you?"],[/\b(dinner)\b/,"Dinner out! Any good spots lately?"],[/\b(date night|date)\b/,"Date night! What's new with you?"],[/\b(interview)\b/,"Big interview today! How's work for you?"],[/\b(trip|flight|vacation|travel)\b/,"Traveling! Where should I go next?"],[/\b(fleet week|airshow|air show)\b/,"Fleet Week! Are you out watching too? ✈️"]];
 function chatLines(x){
   const cap=normLabel(x.detail||""), out=[];
@@ -825,7 +825,7 @@ const cleanPhone = v => { const t=String(v||"").trim(), d=t.replace(/\D/g,""); r
 const firstName = id => displayName(id).split(/\s+/)[0];
 function chatLinks(p){
   const phone=S.phones&&S.phones[p.user_id]; if(!phone) return null;
-  const occ={"Casual/Hangout":"","Active/Workout":"workout ","Beach/Resort":"beach ","Get Fancy":"dressed-up ","Travel Day":"travel ","Work Event":"work event ","Night Out":"night out ","Errands":"","WFH":"WFH ","Office":"office ","Festival":"festival "}[p.category] ?? "";
+  const occ={"Casual/Hangout":"","Active/Workout":"workout ","Beach/Resort":"beach ","Get Fancy":"dressed-up ","Travel Day":"travel ","Work Event":"work event ","Night Out":"night out ","Errands":"","WFH":"WFH ","Around the House":"lounge ","Office":"office ","Festival":"festival "}[p.category] ?? "";
   const msg=`Hi ${firstName(p.user_id)}! Loved your ${occ}fit ${CAT_EMOJI[p.category]||"💛"} How's it going?`;
   const sep=/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)?"&":"?";
   return { text:`sms:${phone}${sep}body=${encodeURIComponent(msg)}`, call:`tel:${phone}` };
