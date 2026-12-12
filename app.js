@@ -1094,7 +1094,9 @@ function ensureRecap(force=false){
   const newSince=c?fits.findIndex(x=>x.id===c.seen):-1;   // how many scored fits came in after the last recap (-1: can't tell)
   const stale=!c || c.v!==1 || newSince===-1 || newSince>=3 || Date.now()-c.at>7*864e5;
   if(!force && !stale) return;
-  S.recapBusy=true; S.recapErr=""; softRender(["saved"]);
+  // Ask on its own at most once per app session: if it fails, it waits for "Try again" instead of retrying on every screen refresh.
+  if(!force && S.recapTried) return;
+  S.recapTried=true; S.recapBusy=true; S.recapErr=""; softRender(["saved"]);
   callFn("wear-about",{action:"recap", lever:recapLever(fits), fits:fits.map(x=>({category:x.category, score:x.score, dims:x.analysis.dims, tweak:x.analysis.tweak&&x.analysis.tweak.title}))})
     .then(d=>{ try { localStorage.setItem(RECAP_KEY(), JSON.stringify({v:1, at:Date.now(), seen:newest, data:d})); } catch {} })
     .catch(e=>{ S.recapErr=e.message; })
