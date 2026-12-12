@@ -225,13 +225,18 @@ async function callAnthropic(key: string, payload: Record<string, unknown>) {
   return await res.json();
 }
 
+// Once Claude refuses the "reply" tool, skip it for the rest of this instance's life: no wasted round trip each time.
+let replyToolOk = true;
+
 async function askClaude(key: string, model: string, image: string, prompt: string, maxTokens: number) {
+  const t0 = Date.now();
   const messages = [{ role: "user", content: [
     ...(image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }] : []),
     { type: "text", text: prompt },
   ] }];
   let data;
   try {
+    if (!replyToolOk) throw Object.assign(new Error("reply tool off"), { status: 400 });
     data = await callAnthropic(key, {
       model, max_tokens: maxTokens, messages,
       tools: [{ name: "reply", description: "Send your answer: the JSON object the instructions describe.", input_schema: { type: "object", additionalProperties: true } }],
@@ -240,9 +245,12 @@ async function askClaude(key: string, model: string, image: string, prompt: stri
   } catch (e) {
     // If this model or account won't take the "reply" tool, ask again for plain JSON text.
     if ((e as { status?: number }).status !== 400) throw e;
-    console.error("reply tool refused; asking for plain JSON", (e as Error).message);
+    if (replyToolOk) console.error("reply tool refused; asking for plain JSON", (e as Error).message);
+    replyToolOk = false;
     data = await callAnthropic(key, { model, max_tokens: maxTokens, messages });
   }
+  // How long Claude took, and how much it wrote, so slow scoring can be traced in the function's Logs.
+  console.log("claude", model, `${Date.now() - t0}ms`, `in ${data.usage?.input_tokens ?? "?"} out ${data.usage?.output_tokens ?? "?"}`, replyToolOk ? "tool" : "text");
   if (data.stop_reason === "max_tokens") {
     console.error("anthropic reply cut short", model, maxTokens);
     throw new Error("the review ran long and was cut short");
