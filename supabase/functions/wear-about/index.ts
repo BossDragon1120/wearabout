@@ -119,7 +119,7 @@ ${buy ? `"buy": {"item": the kind of item, described specifically without invent
 "items": every wardrobe item you can see, excluding jewelry. Each {"label": specific, like "tan suede Chelsea boots", "type": one of ${ITEM_TYPES.join(", ")} (use "jacket" for jackets, blazers, shackets and cardigans worn open; "outerwear" for coats, parkas and puffers; "accessory" for sports bras, swim cover-ups, running belts and waist packs, gloves, socks and hair accessories; "hat", "eyewear" (including sunglasses), "scarf" and "belt" for those), "brand": a string only if you are confident, else null, "clear": true only if the whole piece is plainly visible and you are certain of its type, color and material; false if it is partly hidden (for example shoes under long pants), cropped, blurry, in shadow, or you are unsure, "box": only when "clear" is true, the piece's position as [left, top, right, bottom] fractions of the photo's width and height (0 to 1), drawn tightly around that piece alone; otherwise null}.
 If no outfit is visible, reply {"error":"<short reason>"} instead.${closet}
 
-Reply with only JSON in this shape:
+Reply with only one JSON object in this shape, and nothing before or after it:
 {"dims":{"occasion_fit":{"checks":[1,1,1,0,1],"note":"..."},"cohesion":{"checks":[1,1,0,1,1],"note":"..."},"proportion":{"checks":[1,0,1,1,1],"note":"..."},"color":{"checks":[1,1,0,1,1],"note":"..."},"details":{"checks":[0,1,1,1,0],"note":"..."}${goal ? ',"goal":{"checks":[1,0,1],"note":"..."}' : ""}},"review":"...","badges":[],"tweak":{"title":"...","detail":"...","dimension":"details"},"buy":${buy ? '{"item":"...","why":"...","search":"..."}' : "null"},"items":[{"label":"...","type":"top","brand":null,"clear":true,"box":[0.3,0.2,0.7,0.55]${closet ? ',"match":null' : ""}}]}`;
 
 // The Recs page summary: the themes across someone's recent style notes. Text only, no photos.
@@ -135,10 +135,26 @@ Rules: use only what the notes say; never make anything up. Talk about clothes a
 Reply with only JSON:
 {"headline": at most 10 words naming their biggest opportunity, "summary": at most 40 words on what is working and the one way they can most improve, "focus": [up to 3 items, most impactful first, each {"title": at most 6 words, "tip": at most 18 words, a concrete habit to try, "dimension": one of ${Object.keys(DIM_NAMES).join(", ")}, "count": how many of the outfits this came up in}]}`;
 
+// The model sometimes adds a line of text, or a second block, after the JSON. Take the first complete {...} object.
+function firstObject(text: string): string | null {
+  const start = text.indexOf("{"); if (start < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return text.slice(start, i + 1);
+  }
+  return null;
+}
+
 function parseJson(text: string) {
   try { return JSON.parse(text); } catch { /* fall through */ }
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   if (fence) { try { return JSON.parse(fence[1]); } catch { /* fall through */ } }
+  const obj = firstObject(text);
+  if (obj) { try { return JSON.parse(obj); } catch { /* fall through */ } }
   const a = text.indexOf("{"), b = text.lastIndexOf("}");
   if (a >= 0 && b > a) return JSON.parse(text.slice(a, b + 1));
   throw new Error("no json");
