@@ -207,12 +207,16 @@ function normalize(a: any, goal: string, refMap: Record<string, string> = {}, bu
   return { score: round1(total), dims, low, review: String(a.review ?? "").slice(0, 320), tweak, buy, buyOff: !buyOn, items, badges, goal };
 }
 
+// Every prompt here wants a JSON object back. Asking Claude to answer through a "reply" tool makes the API
+// hand back that object already parsed, so a stray quote or a line of text after it can't break the reply.
 async function askClaude(key: string, model: string, image: string, prompt: string, maxTokens: number) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
       model, max_tokens: maxTokens,
+      tools: [{ name: "reply", description: "Send your answer: the JSON object the instructions describe.", input_schema: { type: "object", additionalProperties: true } }],
+      tool_choice: { type: "tool", name: "reply" },
       messages: [{ role: "user", content: [
         ...(image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }] : []),
         { type: "text", text: prompt },
@@ -224,6 +228,13 @@ async function askClaude(key: string, model: string, image: string, prompt: stri
     throw Object.assign(new Error("Claude request failed"), { status: res.status });
   }
   const data = await res.json();
+  if (data.stop_reason === "max_tokens") {
+    console.error("anthropic reply cut short", model, maxTokens);
+    throw new Error("the review ran long and was cut short");
+  }
+  const tool = (data.content ?? []).find((c: { type: string; name?: string }) => c.type === "tool_use" && c.name === "reply");
+  if (tool && tool.input && typeof tool.input === "object") return JSON.stringify(tool.input);
+  // Fallback: plain text, read by parseJson.
   return (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
 }
 
@@ -702,7 +713,7 @@ Deno.serve(async (req) => {
         return { ref, label: String(c.label).replace(/[\n\r]/g, " ").slice(0, 80), type: ITEM_TYPES.includes(String(c.type)) ? String(c.type) : "other" };
       });
     const buyOn = body.buy !== false;
-    const text = await askClaude(apiKey, model, body.image, analyzePrompt(category, detail, goal, closetBlock(refs), buyOn), 2400);
+    const text = await askClaude(apiKey, model, body.image, analyzePrompt(category, detail, goal, closetBlock(refs), buyOn), 4000);
     return json(200, normalize(parseJson(text), goal, refMap, buyOn));
   } catch (e) {
     await refund();
