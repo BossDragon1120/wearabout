@@ -645,7 +645,9 @@ Deno.serve(async (req) => {
   const { count } = await admin.from("ai_usage").select("id", { count: "exact", head: true })
     .eq("user_id", user.id).eq("kind", kind).gte("created_at", since);
   if ((count ?? 0) >= limit) return json(429, { error: `You've hit today's ${isBackdrop ? "backdrop" : "styling"} limit. Try again tomorrow.` });
-  await admin.from("ai_usage").insert({ user_id: user.id, kind });
+  const { data: use } = await admin.from("ai_usage").insert({ user_id: user.id, kind }).select("id").single();
+  // A call that fails doesn't count against the daily limit.
+  const refund = async () => { if (use?.id != null) { const { error } = await admin.from("ai_usage").delete().eq("id", use.id); if (error) console.error("usage refund", error.message); } };
   // Now and then, clear this person's usage rows older than two days so the table stays small. Not awaited.
   if (Math.random() < 0.05) {
     admin.from("ai_usage").delete().eq("user_id", user.id).lt("created_at", new Date(Date.now() - 2 * 864e5).toISOString())
@@ -655,7 +657,11 @@ Deno.serve(async (req) => {
   const category = CATS.includes(String(body.category)) ? String(body.category) : "Casual/Hangout";
   const detail = String(body.detail ?? "").slice(0, 60);
 
-  if (isBackdrop) return backdrop(apiKey, body.image, body.mode === "themed" ? "themed" : "studio", category, detail);
+  if (isBackdrop) {
+    const res = await backdrop(apiKey, body.image, body.mode === "themed" ? "themed" : "studio", category, detail);
+    if (!res.ok) await refund();
+    return res;
+  }
   if (isRecap) {
     // deno-lint-ignore no-explicit-any
     const fits = (Array.isArray(body.fits) ? body.fits : []).slice(0, 20).filter((f: any) => f && f.dims && typeof f.dims === "object").map((f: any) => ({
@@ -664,7 +670,7 @@ Deno.serve(async (req) => {
       dims: Object.fromEntries(Object.entries(f.dims).filter(([k]) => DIM_NAMES[k]).map(([k, d]: [string, any]) => [k, { score: round1(clamp(Number(d?.score) || 0, 0, 10)), note: String(d?.note ?? "").replace(/[\n\r]/g, " ").slice(0, 160) }])),
       tweak: f.tweak ? String(f.tweak).replace(/[\n\r]/g, " ").slice(0, 90) : "",
     }));
-    if (fits.length < 3) return json(400, { error: "Score a few more fits first." });
+    if (fits.length < 3) { await refund(); return json(400, { error: "Score a few more fits first." }); }
     try {
       const out = parseJson(await askClaude(apiKey, Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5", "", recapPrompt(fits, DIM_NAMES[String(body.lever)] ?? ""), 700));
       // deno-lint-ignore no-explicit-any
@@ -672,6 +678,7 @@ Deno.serve(async (req) => {
         title: String(x.title).slice(0, 60), tip: String(x.tip ?? "").slice(0, 160), dimension: DIM_NAMES[x.dimension] ? x.dimension : null, count: clamp(Math.round(Number(x.count) || 0), 0, fits.length) }));
       return json(200, { headline: String(out.headline ?? "").slice(0, 90), summary: String(out.summary ?? "").slice(0, 300), focus, n: fits.length });
     } catch (e) {
+      await refund();
       const status = (e as { status?: number }).status;
       return json(status === 429 || status === 529 ? 503 : 502, { error: "Couldn't put your summary together. Try again." });
     }
@@ -698,6 +705,7 @@ Deno.serve(async (req) => {
     const text = await askClaude(apiKey, model, body.image, analyzePrompt(category, detail, goal, closetBlock(refs), buyOn), 2400);
     return json(200, normalize(parseJson(text), goal, refMap, buyOn));
   } catch (e) {
+    await refund();
     const status = (e as { status?: number }).status;
     if (status === 429 || status === 529) return json(503, { error: "Claude is busy. Try again in a minute." });
     const msg = String((e as Error).message ?? "");
