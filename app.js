@@ -1085,51 +1085,24 @@ function recType(r){
   return "other";
 }
 const scoredFits=()=>S.fits.filter(x=>x.analysis&&x.analysis.dims&&x.score!=null).slice(0,20);
-const RECAP_KEY=()=>"wa_recap_"+S.uid;
-function recapCache(){ try { return JSON.parse(localStorage.getItem(RECAP_KEY())||"null"); } catch { return null; } }
-// Ask for a fresh recap when there isn't one, 3+ new scored fits have come in, or it's a week old.
-function ensureRecap(force=false){
-  const fits=scoredFits(); if(fits.length<3 || S.recapBusy) return;
-  const c=recapCache(), newest=fits[0].id;
-  const newSince=c?fits.findIndex(x=>x.id===c.seen):-1;   // how many scored fits came in after the last recap (-1: can't tell)
-  const stale=!c || c.v!==1 || newSince===-1 || newSince>=3 || Date.now()-c.at>7*864e5;
-  if(!force && !stale) return;
-  // Ask on its own at most once per app session: if it fails, it waits for "Try again" instead of retrying on every screen refresh.
-  if(!force && S.recapTried) return;
-  S.recapTried=true; S.recapBusy=true; S.recapErr=""; softRender(["saved"]);
-  callFn("wear-about",{action:"recap", lever:recapLever(fits), fits:fits.map(x=>({category:x.category, score:x.score, dims:x.analysis.dims, tweak:x.analysis.tweak&&x.analysis.tweak.title}))})
-    .then(d=>{ try { localStorage.setItem(RECAP_KEY(), JSON.stringify({v:1, at:Date.now(), seen:newest, data:d})); } catch {} })
-    .catch(e=>{ S.recapErr=e.message; })
-    .finally(()=>{ S.recapBusy=false; softRender(["saved"]); });
-}
-// Your lowest part on average (the same math as the bars), so the written recap leads with it.
-function recapLever(fits){ let best=null; for(const [k] of DIMS){ const v=fits.map(x=>x.analysis.dims[k]&&x.analysis.dims[k].score).filter(n=>n!=null); if(!v.length) continue; const a=v.reduce((p,q)=>p+q,0)/v.length; if(!best||a<best.a) best={k,a}; } return best&&best.k; }
 function recapCard(){
   const fits=scoredFits();
   if(fits.length<3) return `<div class="recap empty"><span class="rc-kick">📊 Your style recap</span><b>Score ${3-fits.length} more fit${3-fits.length===1?"":"s"} to unlock it</b>
-    <span class="small muted">We'll pull out the feedback you get most often and the one way you can most improve.</span>
+    <span class="small muted">We'll show the part of your look with the most room to grow.</span>
     <span class="rc-prog"><i style="width:${fits.length/3*100}%"></i></span></div>`;
-  // The numbers come straight from your scores; the words come from the stylist.
+  // Straight from your scores: no AI call.
   const dims=DIMS.map(([k,label])=>{ const v=fits.map(x=>x.analysis.dims[k]&&x.analysis.dims[k].score).filter(n=>n!=null); return {k,label,avg:v.length?v.reduce((a,b)=>a+b,0)/v.length:null,
     lows:fits.filter(x=>x.analysis.low===k).length}; }).filter(d=>d.avg!=null);
   const weakest=dims.reduce((m,d)=>!m||d.avg<m.avg?d:m,null), avg=fits.reduce((a,x)=>a+x.score,0)/fits.length;
-  const c=recapCache(), d=c&&c.data, name=k=>(DIMS.find(x=>x[0]===k)||[,k==="goal"?"Your goal":""])[1];
-  const short=l=>l.replace("Finishing details","Details").replace("Proportion & fit","Proportion").replace("Occasion fit","Occasion");
-  // Top two recs: the ones about your biggest lever first.
-  const top=d&&d.focus?[...d.focus].sort((x,y)=>(y.dimension===weakest?.k)-(x.dimension===weakest?.k)).slice(0,2):[];
   return `<div class="recap">
-    <div class="row"><span class="rc-kick">📊 Your style recap</span><span class="spacer"></span><span class="small muted">${fits.length} fits · avg ${fmtScore(avg)}</span>${d&&!S.recapBusy?`<button class="iconbtn rc-ref" data-act="recapRefresh" aria-label="Refresh your recap (updated ${esc(ago(new Date(c.at).toISOString()))})" title="Refresh">↻</button>`:""}</div>
+    <div class="row"><span class="rc-kick">📊 Your style recap</span><span class="spacer"></span><span class="small muted">${fits.length} fits · avg ${fmtScore(avg)}</span></div>
     ${weakest?`<div class="rc-lever"><span class="rc-emo" aria-hidden="true">${({occasion_fit:"🎯",cohesion:"🧩",proportion:"📐",color:"🎨",details:"💎"})[weakest.k]||"✨"}<i>↑</i></span><span class="rc-ll">📈 Work on this next</span><b class="rc-lv">${esc(weakest.label)}</b>
       <span class="small">Your lowest-scoring area: <b>${fmtScore(weakest.avg)}</b> vs. <b>${fmtScore(avg)}</b> overall. Small changes here will raise your scores the most.</span></div>`:""}
-    ${top.length?`<div class="rc-focus">${top.map((f,i)=>`<div class="rc-f"><span class="rc-n">${i+1}</span><span><b>${esc(f.title)}${f.count?` <span class="rc-cnt">${f.count} of ${d.n||fits.length} fits</span>`:""}</b><span class="small">${esc(f.tip)}</span></span></div>`).join("")}</div>`
-      :S.recapBusy?""
-      :S.recapErr?`<p class="small muted" style="margin:0">${esc(S.recapErr)} <button class="link small" data-act="recapRefresh">Try again</button></p>`:""}
   </div>`;
 }
 function viewSaved(){
   const list=S.recs.filter(r=>S.ideasFilter==="all"||r.kind===S.ideasFilter);
   const nbuy=S.recs.filter(r=>r.kind==="buy").length;
-  queueMicrotask(()=>ensureRecap());
   let out=`<div class="stack"><div class="row"><h2>Recs</h2><span class="spacer"></span>${nbuy?`<button class="btn sm" data-act="shareBuys">${ICON.share} Share wishlist</button>`:""}</div>
     ${recapCard()}
     <div class="row" style="margin-top:4px"><h3 style="margin:0">Saved recs</h3></div>
@@ -2355,7 +2328,6 @@ const ACT = {
     if(error){ toast("Couldn't remove the post."); return; } if(p) sb.storage.from("posts").remove([p.image_path, ...(p.plugs||[]).map(g=>g.img).filter(Boolean)]);
     S.posts=S.posts.filter(z=>z.id!==t.dataset.id); render(); toast("Post removed"); },
   toggleRec:t=>{ S.openRec = S.openRec===t.dataset.id ? null : t.dataset.id; render(); },
-  recapRefresh:()=>ensureRecap(true),
   removeRec:async t=>{ const r=S.recs.find(z=>z.id===t.dataset.id); if(!r) return;
     const { error } = await sb.from("saved_recs").delete().eq("id",r.id); if(error){ toast("Couldn't remove it."); return; }
     S.recs=S.recs.filter(z=>z.id!==r.id); if(S.openRec===r.id) S.openRec=null;
