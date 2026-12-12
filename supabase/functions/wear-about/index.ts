@@ -209,32 +209,57 @@ function normalize(a: any, goal: string, refMap: Record<string, string> = {}, bu
 
 // Every prompt here wants a JSON object back. Asking Claude to answer through a "reply" tool makes the API
 // hand back that object already parsed, so a stray quote or a line of text after it can't break the reply.
-async function askClaude(key: string, model: string, image: string, prompt: string, maxTokens: number) {
+async function callAnthropic(key: string, payload: Record<string, unknown>) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({
-      model, max_tokens: maxTokens,
-      tools: [{ name: "reply", description: "Send your answer: the JSON object the instructions describe.", input_schema: { type: "object", additionalProperties: true } }],
-      tool_choice: { type: "tool", name: "reply" },
-      messages: [{ role: "user", content: [
-        ...(image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }] : []),
-        { type: "text", text: prompt },
-      ] }],
-    }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    console.error("anthropic", res.status, (await res.text()).slice(0, 300));
-    throw Object.assign(new Error("Claude request failed"), { status: res.status });
+    const detail = (await res.text()).slice(0, 400);
+    console.error("anthropic", res.status, detail);
+    let reason = "";
+    try { reason = String(JSON.parse(detail)?.error?.message ?? ""); } catch { /* not JSON */ }
+    throw Object.assign(new Error("Claude request failed" + (reason ? `: ${reason.slice(0, 160)}` : "")), { status: res.status });
   }
-  const data = await res.json();
+  return await res.json();
+}
+
+async function askClaude(key: string, model: string, image: string, prompt: string, maxTokens: number) {
+  const messages = [{ role: "user", content: [
+    ...(image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }] : []),
+    { type: "text", text: prompt },
+  ] }];
+  let data;
+  try {
+    data = await callAnthropic(key, {
+      model, max_tokens: maxTokens, messages,
+      tools: [{ name: "reply", description: "Send your answer: the JSON object the instructions describe.", input_schema: { type: "object", additionalProperties: true } }],
+      tool_choice: { type: "tool", name: "reply" },
+    });
+  } catch (e) {
+    // If this model or account won't take the "reply" tool, ask again for plain JSON text.
+    if ((e as { status?: number }).status !== 400) throw e;
+    console.error("reply tool refused; asking for plain JSON", (e as Error).message);
+    data = await callAnthropic(key, { model, max_tokens: maxTokens, messages });
+  }
   if (data.stop_reason === "max_tokens") {
     console.error("anthropic reply cut short", model, maxTokens);
     throw new Error("the review ran long and was cut short");
   }
   const tool = (data.content ?? []).find((c: { type: string; name?: string }) => c.type === "tool_use" && c.name === "reply");
-  if (tool && tool.input && typeof tool.input === "object") return JSON.stringify(tool.input);
-  // Fallback: plain text, read by parseJson.
+  if (tool && tool.input && typeof tool.input === "object") {
+    // Now and then the model wraps its answer in one extra key ({"answer": {...}} or a JSON string): unwrap it.
+    let input = tool.input;
+    const keys = Object.keys(input);
+    if (keys.length === 1) {
+      const v = input[keys[0]];
+      if (v && typeof v === "object" && !Array.isArray(v)) input = v;
+      else if (typeof v === "string" && v.trim().startsWith("{")) { try { input = JSON.parse(v); } catch { /* keep as is */ } }
+    }
+    return JSON.stringify(input);
+  }
+  // Plain text, read by parseJson.
   return (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
 }
 
@@ -656,9 +681,14 @@ Deno.serve(async (req) => {
   const { count } = await admin.from("ai_usage").select("id", { count: "exact", head: true })
     .eq("user_id", user.id).eq("kind", kind).gte("created_at", since);
   if ((count ?? 0) >= limit) return json(429, { error: `You've hit today's ${isBackdrop ? "backdrop" : "styling"} limit. Try again tomorrow.` });
+  // Failed calls don't use up the limit, but they still cost money, so they get a cap of their own.
+  const failCap = Number(Deno.env.get("FAILED_DAILY_LIMIT") ?? 30);
+  const { count: failed } = await admin.from("ai_usage").select("id", { count: "exact", head: true })
+    .eq("user_id", user.id).eq("kind", kind + "_failed").gte("created_at", since);
+  if ((failed ?? 0) >= failCap) return json(429, { error: "Something keeps going wrong with this. Please try again later." });
   const { data: use } = await admin.from("ai_usage").insert({ user_id: user.id, kind }).select("id").single();
-  // A call that fails doesn't count against the daily limit.
-  const refund = async () => { if (use?.id != null) { const { error } = await admin.from("ai_usage").delete().eq("id", use.id); if (error) console.error("usage refund", error.message); } };
+  // A call that fails doesn't count against the daily limit: it's moved to the failed tally instead.
+  const refund = async () => { if (use?.id != null) { const { error } = await admin.from("ai_usage").update({ kind: kind + "_failed" }).eq("id", use.id); if (error) console.error("usage refund", error.message); } };
   // Now and then, clear this person's usage rows older than two days so the table stays small. Not awaited.
   if (Math.random() < 0.05) {
     admin.from("ai_usage").delete().eq("user_id", user.id).lt("created_at", new Date(Date.now() - 2 * 864e5).toISOString())
@@ -721,6 +751,8 @@ Deno.serve(async (req) => {
     if (status === 429 || status === 529) return json(503, { error: "Claude is busy. Try again in a minute." });
     const msg = String((e as Error).message ?? "");
     if (msg && !/request failed|no json/i.test(msg)) return json(422, { error: `Couldn't score this photo: ${msg}` });
-    return json(502, { error: "The style review didn't come back. Try again." });
+    // Say why when Claude gave a reason, so it can be fixed.
+    const why = msg.match(/request failed: (.+)$/i)?.[1];
+    return json(502, { error: `The style review didn't come back${why ? ` (${why})` : ""}. Try again.` });
   }
 });
