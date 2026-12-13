@@ -670,8 +670,8 @@ function scoreBlock(an, score, cat, fb, recAct){
   const low=an.low&&an.dims[an.low]?an.low:null;
   const short=l=>({"Proportion & fit":"Proportion","Finishing details":"Details","Occasion fit":"Occasion"})[l]||l;
   return `<div class="scoreRow"><div class="score">${fmtScore(score)}<small>/10</small></div><div class="scoreside"><div class="small muted">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)} · only you see this</div>${badgeChips(an.badges)}</div></div>
-    ${an.nudge||an.praise?`<div class="stylistnote">${an.praise?`<p class="review">${esc(an.praise)}</p>`:""}${an.nudge?`<p class="nudge"><span aria-hidden="true">✨</span> <span><b>One change:</b> ${esc(an.nudge)}</span></p>`:""}</div><div class="noteacts">${hearBtn(`Your style score is ${fmtScore(score)}. ${an.praise||""} ${an.nudge||""}`.trim())}${noteThumbs(fb,recAct)}</div>`
-      :an.review?`<p class="review">${esc(an.review)}</p><div class="noteacts">${hearBtn(`Your style score is ${fmtScore(score)}. ${an.review}`)}${noteThumbs(fb,recAct)}</div>`:""}
+    ${an.nudge||an.praise?`<div class="stylistnote">${an.praise?`<p class="review">${esc(an.praise)}</p>`:""}${an.nudge?`<p class="nudge"><span aria-hidden="true">✨</span> <span><b>One change:</b> ${esc(an.nudge)}</span></p>`:""}</div><div class="noteacts">${hearBtn(`${an.praise||""} ${an.nudge||""}`.trim())}${noteThumbs(fb,recAct)}</div>`
+      :an.review?`<p class="review">${esc(an.review)}</p><div class="noteacts">${hearBtn(an.review)}${noteThumbs(fb,recAct)}</div>`:""}
     ${!S.dimsShow?`<button class="dimsum" data-act="dimsToggle" aria-expanded="false"><span class="dimchips">${dims.map(([k,label])=>`<span class="${k===low?"low":""}">${esc(k==="goal"?"Goal":short(label))} <b>${Number(an.dims[k].score).toFixed(0)}</b></span>`).join("")}</span><span class="small muted">Breakdown ›</span></button>`:`
     <div class="dimswrap" role="list">
       <div class="minibars">${dims.map(([k,label,w])=>{ const d=an.dims[k], open=S.dimOpen===k;
