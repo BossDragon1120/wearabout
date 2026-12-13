@@ -829,3 +829,22 @@ button.mb{width:100%;border:0;background:none;font:inherit;color:inherit;text-al
 .noteacts .thanks{flex-basis:100%;text-align:right}
 .notewhy{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .notewhy .chip{font-size:13px;padding:6px 10px}
+.noteother{flex-basis:100%;height:40px;font-size:16px}
+/* A shorter score page */
+.scoreRow{align-items:center}
+.scoreside{display:flex;flex-direction:column;gap:6px;min-width:0}
+.scoreside .badges,.scoreside .chips{margin:0}
+.dimsum{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:10px 12px;font:inherit;color:var(--ink);cursor:pointer;text-align:left}
+.dimchips{flex:1;display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--muted)}
+.dimchips b{color:var(--ink)}
+.dimchips .low b{color:var(--score-ink)}
+.recgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:340px){.recgrid{grid-template-columns:1fr}}
+.recgrid .rec{padding:12px;gap:6px}
+.recgrid .rec b{font-size:15px;line-height:1.3}
+.recgrid .rec p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:0}
+.recgrid .rec .acts{flex-wrap:wrap}
+.itemchips{display:flex;flex-wrap:wrap;gap:6px}
+.ichip{font-size:13px;font-weight:600;padding:6px 10px;border-radius:999px;background:var(--chip)}
+.ichip.new{background:var(--gold-soft)}
+.fitimg{width:auto;max-width:100%;max-height:56vh;margin-inline:auto;object-fit:cover}

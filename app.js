@@ -330,7 +330,7 @@ function render(){
   renderTabs();
   const v=S.view;
   const prev=S.renderedView; S.renderedView=v+"|"+(S.flow?S.flow.step:"")+"|"+(S.fitId||"")+"|"+(S.itemId||"");
-  if(prev!==S.renderedView) S.dimOpen=null;   // each fit's score opens with all notes closed
+  if(prev!==S.renderedView){ S.dimOpen=null; S.dimsShow=false; S.itemsEdit=false; }   // each fit's score opens with all notes closed
   const html = v==="flow"?(S.flow&&S.flow.step==="result"?viewResult():viewFlow()) : v==="fit"?viewFit() : v==="share"?viewShare() : v==="feed"?viewFeed() : v==="saved"?viewSaved() : v==="friends"?viewFriends() : v==="profile"?viewProfile() : v==="reports"?viewReports() : v==="closet"?viewCloset() : v==="item"?viewItem() : viewHome();
   const sheets = consentSheet() + (v==="feed" ? reportSheet()+blockSheet()+answerSheet() : "") + (v==="home" ? milestoneSheet() : "");
   // A different screen starts fresh (so old open panels don't carry over); the same screen updates in place.
@@ -643,13 +643,24 @@ async function hear(text,k){
 player.addEventListener("ended",()=>{ if(S.voice&&S.voice.state==="playing"){ S.voice=null; render(); } });
 
 // Was the stylist's note helpful? A thumbs up or down (and, on a down, an optional reason) saved with the fit.
-const NOTE_WHY=[["generic","Too generic"],["wrong","Not accurate"],["style","Not my style"],["tone","Tone felt off"]];
+const NOTE_WHY=[["generic","Too generic"],["wrong","Not accurate"],["style","Not my style"],["tone","Tone felt off"],["other","Other"]];
 function noteThumbs(fb,act){
   const v=fb.note, why=fb.note_why;
   return `<span class="thumbs" role="group" aria-label="Was the stylist's note helpful?"><button class="thumb ${v==="up"?"on":""}" data-act="${act}" data-kind="note" data-val="up" aria-pressed="${v==="up"}" aria-label="Helpful">👍</button><button class="thumb ${v==="down"?"on":""}" data-act="${act}" data-kind="note" data-val="down" aria-pressed="${v==="down"}" aria-label="Not helpful">👎</button></span>
     ${v==="up"?`<span class="small muted thanks">Thanks! Your stylist will keep it up.</span>`:""}
-    ${v==="down"?`<div class="notewhy"><span class="small muted">What was off?</span>${NOTE_WHY.map(([k,l])=>`<button class="chip ${why===k?"on":""}" data-act="${act}" data-kind="note_why" data-val="${k}" aria-pressed="${why===k}">${l}</button>`).join("")}</div>`:""}`;
+    ${v==="down"?`<div class="notewhy"><span class="small muted">What was off?</span>${NOTE_WHY.map(([k,l])=>`<button class="chip ${why===k?"on":""}" data-act="${act}" data-kind="note_why" data-val="${k}" aria-pressed="${why===k}">${l}</button>`).join("")}
+      ${why==="other"?`<input class="input noteother" id="noteOther" data-act-src="${act}" maxlength="200" placeholder="What would you change? (optional)" value="${esc(fb.note_text||"")}" enterkeyhint="done">`:""}</div>`:""}`;
 }
+
+async function saveNoteText(el){
+  const v=String(el.value||"").trim().slice(0,200);
+  if(el.dataset.actSrc==="flowRecFb"){ const f=S.flow; if(f) f.recFb={...(f.recFb||{}),note_text:v}; return; }
+  const x=curFit(); if(!x) return; if((x.rec_fb||{}).note_text===v) return;
+  x.rec_fb={...(x.rec_fb||{}),note_text:v};
+  const { error } = await sb.from("fits").update({rec_fb:x.rec_fb}).eq("id",x.id); if(error) toast("Couldn't save that."); else if(v) toast("Thanks for the feedback");
+}
+document.addEventListener("change",e=>{ if(e.target.id==="noteOther") saveNoteText(e.target); });
+document.addEventListener("keydown",e=>{ if(e.target.id==="noteOther"&&e.key==="Enter"){ e.preventDefault(); e.target.blur(); } });
 
 // Score, badges, review, a one-line breakdown that expands, and the two recs.
 function scoreBlock(an, score, cat, fb, recAct){
@@ -658,19 +669,19 @@ function scoreBlock(an, score, cat, fb, recAct){
   const best=dims.reduce((m,d)=>!m||an.dims[d[0]].score>an.dims[m].score?d[0]:m,null);
   const low=an.low&&an.dims[an.low]?an.low:null;
   const short=l=>({"Proportion & fit":"Proportion","Finishing details":"Details","Occasion fit":"Occasion"})[l]||l;
-  return `<div class="scoreRow"><div class="score">${fmtScore(score)}<small>/10</small></div><div class="small muted" style="padding-bottom:6px">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)}<br>Only you see this.</div></div>
-    ${badgeChips(an.badges)}
+  return `<div class="scoreRow"><div class="score">${fmtScore(score)}<small>/10</small></div><div class="scoreside"><div class="small muted">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)} · only you see this</div>${badgeChips(an.badges)}</div></div>
     ${an.nudge||an.praise?`<div class="stylistnote">${an.praise?`<p class="review">${esc(an.praise)}</p>`:""}${an.nudge?`<p class="nudge"><span aria-hidden="true">✨</span> <span><b>One change:</b> ${esc(an.nudge)}</span></p>`:""}</div><div class="noteacts">${hearBtn(`Your style score is ${fmtScore(score)}. ${an.praise||""} ${an.nudge||""}`.trim())}${noteThumbs(fb,recAct)}</div>`
       :an.review?`<p class="review">${esc(an.review)}</p><div class="noteacts">${hearBtn(`Your style score is ${fmtScore(score)}. ${an.review}`)}${noteThumbs(fb,recAct)}</div>`:""}
+    ${!S.dimsShow?`<button class="dimsum" data-act="dimsToggle" aria-expanded="false"><span class="dimchips">${dims.map(([k,label])=>`<span class="${k===low?"low":""}">${esc(k==="goal"?"Goal":short(label))} <b>${Number(an.dims[k].score).toFixed(0)}</b></span>`).join("")}</span><span class="small muted">Breakdown ›</span></button>`:`
     <div class="dimswrap" role="list">
       <div class="minibars">${dims.map(([k,label,w])=>{ const d=an.dims[k], open=S.dimOpen===k;
         return `<div class="mbwrap ${open?"open":""}" role="listitem"><button class="mb ${k===low?"low":""}" data-act="dimOpen" data-k="${esc(k)}" aria-expanded="${open}"><span class="ml">${esc(k==="goal"?"Your goal":short(label))}</span><span class="mbar"><i style="width:${d.score*10}%"></i></span><span class="mv">${Number(d.score).toFixed(1)}</span><span class="mchev" aria-hidden="true">›</span></button>
           ${open?`<div class="mnote"><p class="small">${d.gap?(d.of&&d.passed===d.of?`<b>Perfect 10 ✓</b> ${esc(d.note||"")}`:`<b>To get to 10:</b> ${esc(d.note||"Nothing specific noted.")}`):esc(d.note||"No notes for this one.")}</p><span class="muted small">${k==="goal"?`Toward ${esc(an.goal)} · `:""}${d.of?`${d.passed} of ${d.of} stylist checks · `:""}${Math.round(w*100)}% of your score</span></div>`:""}</div>`; }).join("")}</div>
-      <div class="mfoot"><span class="small muted">${low?`Room to grow: <b>${esc(name(low))}</b>`:best?`Strongest: <b>${esc(name(best))}</b>`:""}</span>${S.dimOpen?"":`<span class="small muted">Tap one for notes</span>`}</div></div>
-    <div class="stack" style="gap:12px"><h3>Level it up</h3>
+      <div class="mfoot"><span class="small muted">${low?`Room to grow: <b>${esc(name(low))}</b>`:best?`Strongest: <b>${esc(name(best))}</b>`:""}</span><button class="link small muted" data-act="dimsToggle" aria-expanded="true">Hide breakdown</button></div></div>`}
+    <div class="stack" style="gap:10px"><h3>Level it up</h3><div class="recgrid">
       ${an.tweak?recCard("tweak","Tweak",an.tweak.title,an.tweak.detail,fb.tweak,recAct):""}
       ${an.buy?recCard("buy","Buy",an.buy.item,an.buy.why,fb.buy,recAct):an.buyOff?"":`<div class="rec"><span class="kind">Buy</span><b>No need to buy anything for this look!</b></div>`}
-    </div>`;
+    </div></div>`;
 }
 function bgTile(key,label){
   const f=S.flow, c=f.comps[key], st=f.compState[key];
@@ -807,14 +818,17 @@ function viewFit(){
   if(x.score!=null && an){
     out+=scoreBlock(an, x.score, x.category, fb, "recFb");
   } else out+=`<div class="note plain">This fit was saved without a score.</div>`;
-  out+=`<div class="stack" style="gap:10px"><div class="row"><h3>In this outfit</h3><span class="spacer"></span><span class="small muted">Jewelry not listed</span></div>
+  const items=x.items||[];
+  if(!S.itemsEdit && !S.itemsDirty) out+=`<div class="stack" style="gap:8px"><div class="row"><h3>In this outfit</h3><span class="spacer"></span><button class="link small" data-act="itemsEdit">Edit</button></div>
+    ${items.length?`<div class="itemchips">${items.map(it=>`<span class="ichip ${S.closetReady&&it.item_id===null&&it.label?"new":""}">${esc(it.label)}</span>`).join("")}</div>`:`<p class="small muted" style="margin:0">No items listed. Tap Edit to add them.</p>`}</div>`;
+  else out+=`<div class="stack" style="gap:10px"><div class="row"><h3>In this outfit</h3><span class="spacer"></span><span class="small muted">Jewelry not listed</span></div>
     <div class="items">${(x.items||[]).map((it,i)=>`<div class="item">
       <input class="input" data-item-i="${i}" aria-label="Item ${i+1} label" value="${esc(it.label)}">
       <select data-item-type="${i}" aria-label="Item ${i+1} type">${ITEM_TYPES.map(t=>`<option ${t===it.type?"selected":""}>${t}</option>`).join("")}</select>
       <button class="iconbtn" data-act="removeItem" data-i="${i}" aria-label="Remove item">${ICON.x}</button>
       ${S.closetReady&&it.item_id===null&&it.label?`<span class="notcloset small muted">Not in closet${it.clear===false?" (not fully visible)":""} · <button class="link small" data-act="addToCloset" data-i="${i}">Add to closet</button></span>`:""}</div>`).join("")||`<p class="small muted">No items listed.</p>`}</div>
-    <div class="row"><button class="btn sm" data-act="addItem">Add item</button><button class="btn sm primary" data-act="saveItems" id="saveItemsBtn" ${S.itemsDirty?"":"hidden"}>Save changes</button></div></div>
-    <div class="row" style="gap:10px"><button class="btn" data-act="share">Share with friends</button><span class="spacer"></span><button class="btn ghost sm" data-act="deleteFit">Delete fit</button></div>
+    <div class="row"><button class="btn sm" data-act="addItem">Add item</button><button class="btn sm primary" data-act="saveItems" id="saveItemsBtn" ${S.itemsDirty?"":"hidden"}>Save changes</button><span class="spacer"></span><button class="link small muted" data-act="itemsEdit">Done</button></div></div>`;
+  out+=`<div class="row" style="gap:10px"><button class="btn" data-act="share">Share with friends</button><span class="spacer"></span><button class="btn ghost sm" data-act="deleteFit">Delete fit</button></div>
     ${S.confirmDel?`<div class="confirm"><span class="small" style="flex:1;min-width:160px">Delete this fit for good? It also leaves your streak history.</span><button class="btn sm" data-act="cancelDelete">Keep</button><button class="btn sm primary" data-act="confirmDelete">Delete</button></div>`:""}
   </div>`;
   return out;
@@ -823,7 +837,7 @@ function recCard(kind,label,title,detail,state,act="recFb"){
   return `<div class="rec"><span class="kind">${label}</span><b>${esc(title)}</b>${detail?`<p class="small muted">${esc(detail)}</p>`:""}
     <div class="acts"><button class="iconbtn ${state==="up"?"on":""}" data-act="${act}" data-kind="${kind}" data-val="up" aria-label="Save this rec" aria-pressed="${state==="up"}">${state==="up"?ICON.heartFill:ICON.heart}</button>
     <button class="iconbtn ${state==="down"?"off":""}" data-act="${act}" data-kind="${kind}" data-val="down" aria-label="Not for me" aria-pressed="${state==="down"}">${ICON.x}</button>
-    ${state==="up"?`<span class="small muted" style="align-self:center">${act==="flowRecFb"?"Goes to Recs when you save":"Added to Recs"}</span>`:""}</div></div>`;
+    ${state==="up"?`<span class="small muted" style="align-self:center">${act==="flowRecFb"?"Saving to Recs":"In Recs"}</span>`:""}</div></div>`;
 }
 async function openFit(id, from="home"){
   S.itemsDirty=false; S.fitBack=from; S.fitId=id; S.view="fit"; S.confirmDel=false; render(); scrollTo(0,0);
@@ -2386,6 +2400,8 @@ const ACT = {
     if(error){ toast("Couldn't remove the post."); return; } if(p) sb.storage.from("posts").remove([p.image_path, ...(p.plugs||[]).map(g=>g.img).filter(Boolean)]);
     S.posts=S.posts.filter(z=>z.id!==t.dataset.id); render(); toast("Post removed"); },
   hear:t=>hear(t.dataset.text,t.dataset.k),
+  dimsToggle:()=>{ S.dimsShow=!S.dimsShow; if(!S.dimsShow) S.dimOpen=null; render(); },
+  itemsEdit:()=>{ S.itemsEdit=!S.itemsEdit; render(); },
   toggleRec:t=>{ S.openRec = S.openRec===t.dataset.id ? null : t.dataset.id; render(); },
   removeRec:async t=>{ const r=S.recs.find(z=>z.id===t.dataset.id); if(!r) return;
     const { error } = await sb.from("saved_recs").delete().eq("id",r.id); if(error){ toast("Couldn't remove it."); return; }
