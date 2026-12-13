@@ -624,7 +624,10 @@ async function modIllegal(admin: any, uid: string, r: any) {
 // Reads a short stylist note aloud in the WearAbout voice. Each clip is saved under the person's own folder,
 // so playing the same note again costs nothing. No key set: the app falls back to the phone's own voice.
 async function speak(admin: ReturnType<typeof createClient>, uid: string, rawText: unknown) {
-  const key = Deno.env.get("ELEVENLABS_API_KEY"), voice = Deno.env.get("ELEVENLABS_VOICE_ID");
+  // Either naming works: ELEVENLABS_API_KEY / ELEVENLABS_VOICE_ID, or the stylist names used in this project's Secrets.
+  const env = (...names: string[]) => names.map((n) => Deno.env.get(n)).find((v) => v && v.trim())?.trim();
+  const key = env("ELEVENLABS_API_KEY", "elevenlabs_stylist_API_key", "ELEVENLABS_STYLIST_API_KEY");
+  const voice = env("ELEVENLABS_VOICE_ID", "elevenlabs_stylist_voice", "ELEVENLABS_STYLIST_VOICE");
   if (!key || !voice) return json(501, { error: "voice off" });
   const text = String(rawText ?? "").replace(/\s+/g, " ").trim().slice(0, 450);
   if (!text) return json(400, { error: "Nothing to read." });
