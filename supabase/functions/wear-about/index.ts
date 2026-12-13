@@ -640,7 +640,7 @@ async function speak(admin: ReturnType<typeof createClient>, uid: string, rawTex
   if (cached) return audio(cached);
 
   // New clips count toward their own daily cap (saved replays are free).
-  const limit = Number(Deno.env.get("VOICE_DAILY_LIMIT") ?? 40);
+  const limit = Number(Deno.env.get("VOICE_DAILY_LIMIT") ?? 40) * ((await isModerator(admin, uid)) ? 5 : 1);
   const since = new Date(Date.now() - 864e5).toISOString();
   const { count } = await admin.from("ai_usage").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("kind", "voice").gte("created_at", since);
   if ((count ?? 0) >= limit) return json(429, { error: "voice limit" });
@@ -738,13 +738,15 @@ Deno.serve(async (req) => {
 
   // Daily caps per person so a shared app can't run up the bills.
   const kind = isBackdrop ? "backdrop" : "style";
-  const limit = Number(Deno.env.get(isBackdrop ? "BACKDROP_DAILY_LIMIT" : "STYLE_DAILY_LIMIT") ?? (isBackdrop ? 40 : 60));
+  // The team (anyone in the moderators table) tests a lot, so gets a much higher cap.
+  const team = await isModerator(admin, user.id);
+  const limit = Number(Deno.env.get(isBackdrop ? "BACKDROP_DAILY_LIMIT" : "STYLE_DAILY_LIMIT") ?? (isBackdrop ? 40 : 60)) * (team ? 10 : 1);
   const since = new Date(Date.now() - 864e5).toISOString();
   const { count } = await admin.from("ai_usage").select("id", { count: "exact", head: true })
     .eq("user_id", user.id).eq("kind", kind).gte("created_at", since);
   if ((count ?? 0) >= limit) return json(429, { error: `You've hit today's ${isBackdrop ? "backdrop" : "styling"} limit. Try again tomorrow.` });
   // Failed calls don't use up the limit, but they still cost money, so they get a cap of their own.
-  const failCap = Number(Deno.env.get("FAILED_DAILY_LIMIT") ?? 30);
+  const failCap = Number(Deno.env.get("FAILED_DAILY_LIMIT") ?? 30) * (team ? 5 : 1);
   const { count: failed } = await admin.from("ai_usage").select("id", { count: "exact", head: true })
     .eq("user_id", user.id).eq("kind", kind + "_failed").gte("created_at", since);
   if ((failed ?? 0) >= failCap) return json(429, { error: "Something keeps going wrong with this. Please try again later." });
