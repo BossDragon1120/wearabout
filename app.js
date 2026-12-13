@@ -612,7 +612,7 @@ const voiceKey=t=>{ let h=0; for(const c of t) h=(h*31+c.charCodeAt(0))|0; retur
 function hearBtn(text){
   if(!text) return "";
   const k=voiceKey(text), st=S.voice&&S.voice.key===k?S.voice.state:"";
-  return `<button class="hear ${st}" data-act="hear" data-k="${k}" data-text="${esc(text)}" aria-label="${st==="playing"?"Stop":"Hear the stylist read this"}">${st==="loading"?"<span class=\"dots\"></span> Getting the voice…":st==="playing"?"⏹ Stop":"🔊 Hear it"}</button>`;
+  return `<button class="hear ${st}" data-act="hear" data-k="${k}" data-text="${esc(text)}" aria-label="${st==="playing"?"Stop":"Hear your stylist read this"}">${st==="loading"?"<span class=\"dots\"></span> Getting the voice…":st==="playing"?"⏹ Stop":"🔊 Hear your stylist"}</button>`;
 }
 function stopVoice(){ try{ player.pause(); }catch{} try{ speechSynthesis.cancel(); }catch{} S.voice=null; }
 function phoneVoice(text,k){
