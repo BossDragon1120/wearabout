@@ -115,13 +115,15 @@ Then for each dimension write a "note" of at most 12 words about the gap to a pe
 
 "tweak": one change using things they likely already own (styling, tucking, cuffing, swapping a piece, layering, hair). It must turn one of the "0" checks into a "1", preferably in the dimension with the fewest checks passed. "title" at most 8 words, "detail" at most 30 words, "dimension" is that dimension's key.
 ${buy ? `"buy": {"item": the kind of item, described specifically without inventing a brand, "why": at most 25 words, "search": a 3-7 word Google search for it}.` : `"buy": null.`}
-"review": one or two warm, specific sentences on what works.
+Your stylist's note, which is shown with the score and read aloud in a stylist's voice, so write it the way a warm, candid stylist talks (no emoji, no lists, no score numbers):
+"praise": one specific sentence on what works best in this outfit, at most 20 words.
+"nudge": one sentence with the single change that would lift the score most, at most 22 words. Take it from the dimension with the fewest checks passed: the same gap its note names, said conversationally (for example "Next time, add a belt to define the waist and pull the look together."). If every check passed, give a small finishing idea instead.
 "badges": 0 to 3 badges from this exact list, only when clearly earned (many outfits earn none): ${badgeNames(goal).join(", ")}.${goal ? ` "On goal" means the outfit clearly delivers on "${goal}".` : ""}
 "items": every wardrobe item you can see, excluding jewelry. Each {"label": specific, like "tan suede Chelsea boots", "type": one of ${ITEM_TYPES.join(", ")} (use "jacket" for jackets, blazers, shackets and cardigans worn open; "outerwear" for coats, parkas and puffers; "accessory" for sports bras, swim cover-ups, running belts and waist packs, gloves, socks and hair accessories; "hat", "eyewear" (including sunglasses), "scarf" and "belt" for those), "brand": a string only if you are confident, else null, "clear": true only if the whole piece is plainly visible and you are certain of its type, color and material; false if it is partly hidden (for example shoes under long pants), cropped, blurry, in shadow, or you are unsure, "box": only when "clear" is true, the piece's position as [left, top, right, bottom] fractions of the photo's width and height (0 to 1), drawn tightly around that piece alone; otherwise null}.
 If no outfit is visible, reply {"error":"<short reason>"} instead.${closet}
 
 Reply with only one JSON object in this shape, and nothing before or after it:
-{"dims":{"occasion_fit":{"checks":[1,1,1,0,1],"note":"..."},"cohesion":{"checks":[1,1,0,1,1],"note":"..."},"proportion":{"checks":[1,0,1,1,1],"note":"..."},"color":{"checks":[1,1,0,1,1],"note":"..."},"details":{"checks":[0,1,1,1,0],"note":"..."}${goal ? ',"goal":{"checks":[1,0,1],"note":"..."}' : ""}},"review":"...","badges":[],"tweak":{"title":"...","detail":"...","dimension":"details"},"buy":${buy ? '{"item":"...","why":"...","search":"..."}' : "null"},"items":[{"label":"...","type":"top","brand":null,"clear":true,"box":[0.3,0.2,0.7,0.55]${closet ? ',"match":null' : ""}}]}`;
+{"dims":{"occasion_fit":{"checks":[1,1,1,0,1],"note":"..."},"cohesion":{"checks":[1,1,0,1,1],"note":"..."},"proportion":{"checks":[1,0,1,1,1],"note":"..."},"color":{"checks":[1,1,0,1,1],"note":"..."},"details":{"checks":[0,1,1,1,0],"note":"..."}${goal ? ',"goal":{"checks":[1,0,1],"note":"..."}' : ""}},"praise":"...","nudge":"...","badges":[],"tweak":{"title":"...","detail":"...","dimension":"details"},"buy":${buy ? '{"item":"...","why":"...","search":"..."}' : "null"},"items":[{"label":"...","type":"top","brand":null,"clear":true,"box":[0.3,0.2,0.7,0.55]${closet ? ',"match":null' : ""}}]}`;
 
 // The Recs page summary: the themes across someone's recent style notes. Text only, no photos.
 const DIM_NAMES: Record<string, string> = { occasion_fit: "Occasion fit", cohesion: "Cohesion", proportion: "Proportion & fit", color: "Color", details: "Finishing details", goal: "Style goal" };
@@ -205,7 +207,10 @@ function normalize(a: any, goal: string, refMap: Record<string, string> = {}, bu
   for (const it of items) { if (it.match) { if (used.has(it.match)) it.match = null; else used.add(it.match); } }
   const names = badgeNames(goal);
   const badges = Array.isArray(a.badges) ? [...new Set(a.badges.map(String).filter((n: string) => names.includes(n)))].slice(0, 3) : [];
-  return { score: round1(total), dims, low, review: String(a.review ?? "").slice(0, 320), tweak, buy, buyOff: !buyOn, items, badges, goal };
+  // The stylist's note: one thing that works, then the one change worth making. Older replies had a single "review".
+  const praise = String(a.praise ?? "").trim().slice(0, 200), nudge = String(a.nudge ?? "").trim().slice(0, 220);
+  const review = praise || nudge ? [praise, nudge].filter(Boolean).join(" ") : String(a.review ?? "").slice(0, 320);
+  return { score: round1(total), dims, low, review, praise, nudge, tweak, buy, buyOff: !buyOn, items, badges, goal };
 }
 
 // Every prompt here wants a JSON object back. Asking Claude to answer through a "reply" tool makes the API

@@ -651,7 +651,8 @@ function scoreBlock(an, score, cat, fb, recAct){
   const short=l=>({"Proportion & fit":"Proportion","Finishing details":"Details","Occasion fit":"Occasion"})[l]||l;
   return `<div class="scoreRow"><div class="score">${fmtScore(score)}<small>/10</small></div><div class="small muted" style="padding-bottom:6px">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)}<br>Only you see this.</div></div>
     ${badgeChips(an.badges)}
-    ${an.review?`<p class="review">${esc(an.review)}</p>${hearBtn(`Your style score is ${fmtScore(score)}. ${an.review}`)}`:""}
+    ${an.nudge||an.praise?`<div class="stylistnote">${an.praise?`<p class="review">${esc(an.praise)}</p>`:""}${an.nudge?`<p class="nudge"><span aria-hidden="true">✨</span> <span><b>One change:</b> ${esc(an.nudge)}</span></p>`:""}</div>${hearBtn(`Your style score is ${fmtScore(score)}. ${an.praise||""} ${an.nudge||""}`.trim())}`
+      :an.review?`<p class="review">${esc(an.review)}</p>${hearBtn(`Your style score is ${fmtScore(score)}. ${an.review}`)}`:""}
     <div class="dimswrap" role="list">
       <div class="minibars">${dims.map(([k,label,w])=>{ const d=an.dims[k], open=S.dimOpen===k;
         return `<div class="mbwrap ${open?"open":""}" role="listitem"><button class="mb ${k===low?"low":""}" data-act="dimOpen" data-k="${esc(k)}" aria-expanded="${open}"><span class="ml">${esc(k==="goal"?"Your goal":short(label))}</span><span class="mbar"><i style="width:${d.score*10}%"></i></span><span class="mv">${Number(d.score).toFixed(1)}</span><span class="mchev" aria-hidden="true">›</span></button>
@@ -752,7 +753,7 @@ async function saveFit(share=false){
     await Promise.all([up(base+".jpg",main), up(base+"-thumb.jpg",thumb), sameAsOrig?null:up(base+"-orig.jpg",f.origBlob)]);
     const row={id, local_date:localDate(), category:f.cat, detail:f.detail||"", bg_choice:f.bg,
       image_path:base+".jpg", thumb_path:base+"-thumb.jpg", orig_path:sameAsOrig?base+".jpg":base+"-orig.jpg",
-      score:a?a.score:null, analysis:a?{dims:a.dims,low:a.low,review:a.review,tweak:a.tweak,buy:a.buy,buyOff:!!a.buyOff,badges:a.badges||[],goal:a.goal||""}:null, items:a?a.items:[],
+      score:a?a.score:null, analysis:a?{dims:a.dims,low:a.low,review:a.review,praise:a.praise||"",nudge:a.nudge||"",tweak:a.tweak,buy:a.buy,buyOff:!!a.buyOff,badges:a.badges||[],goal:a.goal||""}:null, items:a?a.items:[],
       rec_fb:a?(f.recFb||{}):{}};
     const known=new Set(S.closet.map(c=>c.id));
     row.items = await linkItems(row.items);
