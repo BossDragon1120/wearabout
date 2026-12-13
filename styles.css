@@ -807,3 +807,11 @@ button.mb{width:100%;border:0;background:none;font:inherit;color:inherit;text-al
 .rc-emo i{top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--good);color:#fff;font-size:15px;font-weight:800;animation:nudgeup 1.8s ease-in-out infinite}
 @keyframes nudgeup{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
 .rc-lever .rc-ll{color:var(--score-ink)}
+/* Hear the stylist's note */
+.hear{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--accent);background:var(--surface);color:var(--accent);font:inherit;font-size:14px;font-weight:700;border-radius:999px;padding:8px 14px;min-height:40px;cursor:pointer;margin-top:2px}
+.hear.playing{background:var(--accent);color:var(--accent-ink)}
+.hear.loading{opacity:.85}
+.hear .dots{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.rc-lever .hear{flex-basis:auto;margin-top:6px}
+@media (prefers-reduced-motion:reduce){.hear .dots{animation:none}}

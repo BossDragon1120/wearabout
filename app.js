@@ -599,6 +599,49 @@ function viewResult(){
   out+=`<div class="savebar"><button class="btn primary" data-act="saveFit" ${ok?"":"disabled"}>${f.saving&&!f.shareAfter?"Saving…":"Save"}</button><button class="btn" data-act="saveShare" ${ok?"":"disabled"}>${f.saving&&f.shareAfter?"Saving…":"Save & share"}</button></div></div>`;
   return out;
 }
+/* --- Voice: hear the stylist's note in the WearAbout voice (ElevenLabs, through our function). If that's off,
+   out of credits or fails, the phone's own voice reads it instead. Clips are cached, so replays are instant. --- */
+const player=new Audio(); player.preload="auto";
+const voiceClips=new Map();
+// A blank sound played right inside the tap, so iPhones let the real clip start a moment later.
+const SILENT=(()=>{ const b=new Uint8Array(46), v=new DataView(b.buffer), w=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+  w(0,"RIFF"); v.setUint32(4,38,true); w(8,"WAVE"); w(12,"fmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,8000,true); v.setUint32(28,16000,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,"data"); v.setUint32(40,2,true);
+  return "data:audio/wav;base64,"+btoa(String.fromCharCode(...b)); })();
+const voiceKey=t=>{ let h=0; for(const c of t) h=(h*31+c.charCodeAt(0))|0; return "v"+(h>>>0).toString(36); };
+function hearBtn(text){
+  if(!text) return "";
+  const k=voiceKey(text), st=S.voice&&S.voice.key===k?S.voice.state:"";
+  return `<button class="hear ${st}" data-act="hear" data-k="${k}" data-text="${esc(text)}" aria-label="${st==="playing"?"Stop":"Hear the stylist read this"}">${st==="loading"?"<span class=\"dots\"></span> Getting the voice…":st==="playing"?"⏹ Stop":"🔊 Hear it"}</button>`;
+}
+function stopVoice(){ try{ player.pause(); }catch{} try{ speechSynthesis.cancel(); }catch{} S.voice=null; }
+function phoneVoice(text,k){
+  try {
+    if(!("speechSynthesis" in window)) throw new Error("no voice");
+    const u=new SpeechSynthesisUtterance(text); u.rate=1.02; u.lang="en-US";
+    const vs=speechSynthesis.getVoices(), pick=vs.find(v=>/en[-_]US/i.test(v.lang)&&/Samantha|Ava|Allison|Google US English|female/i.test(v.name))||vs.find(v=>/^en/i.test(v.lang));
+    if(pick) u.voice=pick;
+    u.onend=u.onerror=()=>{ if(S.voice&&S.voice.key===k){ S.voice=null; render(); } };
+    S.voice={key:k,state:"playing"}; render(); speechSynthesis.speak(u);
+  } catch { S.voice=null; render(); toast("Couldn't play the voice on this device."); }
+}
+async function hear(text,k){
+  if(S.voice&&S.voice.key===k){ stopVoice(); render(); return; }
+  stopVoice();
+  // Unlock audio inside the tap (iPhone rule), then fetch the clip.
+  player.src=SILENT; player.play().catch(()=>{});
+  let url=voiceClips.get(text);
+  if(!url){
+    S.voice={key:k,state:"loading"}; render();
+    try { url=URL.createObjectURL(await callFn("wear-about",{action:"speak", text},true)); voiceClips.set(text,url); }
+    catch(e){ console.warn("voice",e.message); if(S.voice&&S.voice.key===k) phoneVoice(text,k); return; }
+    if(!S.voice||S.voice.key!==k) return;   // tapped stop or another note meanwhile
+  }
+  player.src=url; S.voice={key:k,state:"playing"}; render();
+  try { await player.play(); } catch(e){ console.warn("play",e.message); phoneVoice(text,k); }
+}
+player.addEventListener("ended",()=>{ if(S.voice&&S.voice.state==="playing"){ S.voice=null; render(); } });
+
 // Score, badges, review, a one-line breakdown that expands, and the two recs.
 function scoreBlock(an, score, cat, fb, recAct){
   const dims=dimsFor(an.goal).filter(([k])=>an.dims[k]);
@@ -608,7 +651,7 @@ function scoreBlock(an, score, cat, fb, recAct){
   const short=l=>({"Proportion & fit":"Proportion","Finishing details":"Details","Occasion fit":"Occasion"})[l]||l;
   return `<div class="scoreRow"><div class="score">${fmtScore(score)}<small>/10</small></div><div class="small muted" style="padding-bottom:6px">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)}<br>Only you see this.</div></div>
     ${badgeChips(an.badges)}
-    ${an.review?`<p class="review">${esc(an.review)}</p>`:""}
+    ${an.review?`<p class="review">${esc(an.review)}</p>${hearBtn(`Your style score is ${fmtScore(score)}. ${an.review}`)}`:""}
     <div class="dimswrap" role="list">
       <div class="minibars">${dims.map(([k,label,w])=>{ const d=an.dims[k], open=S.dimOpen===k;
         return `<div class="mbwrap ${open?"open":""}" role="listitem"><button class="mb ${k===low?"low":""}" data-act="dimOpen" data-k="${esc(k)}" aria-expanded="${open}"><span class="ml">${esc(k==="goal"?"Your goal":short(label))}</span><span class="mbar"><i style="width:${d.score*10}%"></i></span><span class="mv">${Number(d.score).toFixed(1)}</span><span class="mchev" aria-hidden="true">›</span></button>
@@ -1097,7 +1140,8 @@ function recapCard(){
   return `<div class="recap">
     <div class="row"><span class="rc-kick">📊 Your style recap</span><span class="spacer"></span><span class="small muted">${fits.length} fits · avg ${fmtScore(avg)}</span></div>
     ${weakest?`<div class="rc-lever"><span class="rc-emo" aria-hidden="true">${({occasion_fit:"🎯",cohesion:"🧩",proportion:"📐",color:"🎨",details:"💎"})[weakest.k]||"✨"}<i>↑</i></span><span class="rc-ll">📈 Work on this next</span><b class="rc-lv">${esc(weakest.label)}</b>
-      <span class="small">Your lowest-scoring area: <b>${fmtScore(weakest.avg)}</b> vs. <b>${fmtScore(avg)}</b> overall. Small changes here will raise your scores the most.</span></div>`:""}
+      <span class="small">Your lowest-scoring area: <b>${fmtScore(weakest.avg)}</b> vs. <b>${fmtScore(avg)}</b> overall. Small changes here will raise your scores the most.</span>
+      ${hearBtn(`Work on this next: ${weakest.label}. It's your lowest-scoring area, averaging ${fmtScore(weakest.avg)}, compared with ${fmtScore(avg)} overall. Small changes here will raise your scores the most.`)}</div>`:""}
   </div>`;
 }
 function viewSaved(){
@@ -1317,6 +1361,7 @@ function privacyPanel(){
     ${S.blocksReady?`<div class="prow"><span><b>Blocked</b><span class="small muted">${blocks.length?"":"No one."}</span></span></div>
       ${blocks.map(b=>`<div class="person"><span class="pline"><b>${esc(b.blocked_name||"Someone")}</b></span><button class="link small" data-act="unblock" data-id="${esc(b.blocked)}">Unblock</button></div>`).join("")}`:""}
     <div class="prow links"><a class="link small" href="support.html" target="_blank" rel="noopener">Help & support</a><a class="link small" href="privacy.html" target="_blank" rel="noopener">Privacy policy</a><a class="link small" href="terms.html" target="_blank" rel="noopener">Terms of use</a></div>
+    <p class="small muted" style="margin:4px 0 0">Stylist voice by ElevenLabs.</p>
   </div>`;
 }
 /* --- reviewing reports (moderators only) --- */
@@ -2189,7 +2234,7 @@ document.addEventListener("touchend",()=>{ if(!tbs) return; const {c,dir}=tbs; t
   if(Math.abs(c._dx||0)>90) dismissThrowback(c); else { c.style.transition=""; c.style.transform=""; c.style.opacity=""; c._dx=0; } });
 /* ---------- actions ---------- */
 const ACT = {
-  nav:t=>{ S.nameStatus=""; S.nudgeHold=false; S.shareOffer=null; S.homeFlash=null; S.view=t.dataset.view; if(S.view==="feed"){ seenSet("feed"); S.dotFeed=false; } if(S.view==="friends"){ seenSet("friends"); S.dotFriends=false; } if(S.view==="reports") loadReports(); S.share=null; S.flow=null; S.savedMsg=null; S.mergeAsk=null; S.avatarEdit=null; S.confirmDel=false; render(); scrollTo(0,0);
+  nav:t=>{ if(S.voice) stopVoice(); S.nameStatus=""; S.nudgeHold=false; S.shareOffer=null; S.homeFlash=null; S.view=t.dataset.view; if(S.view==="feed"){ seenSet("feed"); S.dotFeed=false; } if(S.view==="friends"){ seenSet("friends"); S.dotFriends=false; } if(S.view==="reports") loadReports(); S.share=null; S.flow=null; S.savedMsg=null; S.mergeAsk=null; S.avatarEdit=null; S.confirmDel=false; render(); scrollTo(0,0);
     if((S.view==="feed"||S.view==="friends") && Date.now()-(S.socialAt||0)>30e3) loadSocial().then(()=>softRender(["feed","friends"])).then(()=>S.view==="friends"&&loadSuggest()).then(()=>softRender(["friends"])).catch(()=>{}); },
   log:()=>{ if(!S.aiConsent){ S.consentAsk=true; render(); return; } warmFaces(); S.replacing=false; const i=$("#photoIn"); i.value=""; i.click(); },
   consentYes:()=>{ S.aiConsent=true; S.consentAsk=false; S.aiConsentAt=new Date().toISOString(); warmFaces();
@@ -2327,6 +2372,7 @@ const ACT = {
   removePost:async t=>{ const p=S.posts.find(z=>z.id===t.dataset.id); const { error } = await sb.from("posts").delete().eq("id",t.dataset.id);
     if(error){ toast("Couldn't remove the post."); return; } if(p) sb.storage.from("posts").remove([p.image_path, ...(p.plugs||[]).map(g=>g.img).filter(Boolean)]);
     S.posts=S.posts.filter(z=>z.id!==t.dataset.id); render(); toast("Post removed"); },
+  hear:t=>hear(t.dataset.text,t.dataset.k),
   toggleRec:t=>{ S.openRec = S.openRec===t.dataset.id ? null : t.dataset.id; render(); },
   removeRec:async t=>{ const r=S.recs.find(z=>z.id===t.dataset.id); if(!r) return;
     const { error } = await sb.from("saved_recs").delete().eq("id",r.id); if(error){ toast("Couldn't remove it."); return; }

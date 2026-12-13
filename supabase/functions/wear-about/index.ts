@@ -614,6 +614,48 @@ async function modIllegal(admin: any, uid: string, r: any) {
   } });
 }
 
+/* ------------------------------------------------------------------ voice (ElevenLabs) */
+
+// Reads a short stylist note aloud in the WearAbout voice. Each clip is saved under the person's own folder,
+// so playing the same note again costs nothing. No key set: the app falls back to the phone's own voice.
+async function speak(admin: ReturnType<typeof createClient>, uid: string, rawText: unknown) {
+  const key = Deno.env.get("ELEVENLABS_API_KEY"), voice = Deno.env.get("ELEVENLABS_VOICE_ID");
+  if (!key || !voice) return json(501, { error: "voice off" });
+  const text = String(rawText ?? "").replace(/\s+/g, " ").trim().slice(0, 450);
+  if (!text) return json(400, { error: "Nothing to read." });
+  const model = Deno.env.get("ELEVENLABS_MODEL") ?? "eleven_flash_v2_5";
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${voice}|${model}|${text}`)));
+  const path = `${uid}/voice/${Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("")}.mp3`;
+  const audio = (bytes: ArrayBuffer | Blob) => new Response(bytes, { headers: { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "private, max-age=86400" } });
+
+  const { data: cached } = await admin.storage.from("fits").download(path);
+  if (cached) return audio(cached);
+
+  // New clips count toward their own daily cap (saved replays are free).
+  const limit = Number(Deno.env.get("VOICE_DAILY_LIMIT") ?? 40);
+  const since = new Date(Date.now() - 864e5).toISOString();
+  const { count } = await admin.from("ai_usage").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("kind", "voice").gte("created_at", since);
+  if ((count ?? 0) >= limit) return json(429, { error: "voice limit" });
+
+  const t0 = Date.now();
+  const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_64`, {
+    method: "POST",
+    headers: { "xi-api-key": key, "content-type": "application/json", accept: "audio/mpeg" },
+    body: JSON.stringify({ text, model_id: model }),
+  });
+  if (!res.ok) {
+    console.error("elevenlabs", res.status, (await res.text()).slice(0, 300));
+    // Out of credits or any other refusal: the app reads it with the phone's voice instead.
+    return json(res.status === 401 || res.status === 402 || res.status === 429 ? 503 : 502, { error: "voice unavailable" });
+  }
+  const bytes = await res.arrayBuffer();
+  console.log("elevenlabs", `${Date.now() - t0}ms`, `${text.length} chars`);
+  await admin.from("ai_usage").insert({ user_id: uid, kind: "voice" });
+  const { error: upErr } = await admin.storage.from("fits").upload(path, bytes, { contentType: "audio/mpeg", upsert: true });
+  if (upErr) console.error("voice cache", upErr.message);
+  return audio(bytes);
+}
+
 /* ------------------------------------------------------------------ delete account */
 
 // Remove every file under <uid>/ in each photo bucket (folders are listed and emptied recursively).
@@ -672,6 +714,8 @@ Deno.serve(async (req) => {
     if (!(await isModerator(admin, user.id))) return json(403, { error: "Not allowed." });
     return body.action === "modList" ? modList(admin) : modResolve(admin, user.id, (body as any).id, (body as any).decision);
   }
+  // Read a stylist note aloud (text only; no photo).
+  if (body.action === "speak") return speak(admin, user.id, (body as any).text);
   // Photos only go to the AI services after the person has agreed in the app (App Store rule 5.1.2).
   {
     const { data: st, error: stErr } = await admin.from("user_settings").select("ai_consent_at").eq("user_id", user.id).maybeSingle();
