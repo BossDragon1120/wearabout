@@ -672,7 +672,8 @@ function scoreBlock(an, score, cat, fb, recAct){
   return `<div class="scoreRow"><div class="score">${fmtScore(score)}<small>/10</small></div><div class="scoreside"><div class="small muted">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)} · only you see this</div>${badgeChips(an.badges)}</div></div>
     ${an.nudge||an.praise?`<div class="stylistnote">${an.praise?`<p class="review">${esc(an.praise)}</p>`:""}${an.nudge?`<p class="nudge"><span aria-hidden="true">✨</span> <span><b>One change:</b> ${esc(an.nudge)}</span></p>`:""}</div><div class="noteacts">${hearBtn(`${an.praise||""} ${an.nudge||""}`.trim())}${noteThumbs(fb,recAct)}</div>`
       :an.review?`<p class="review">${esc(an.review)}</p><div class="noteacts">${hearBtn(an.review)}${noteThumbs(fb,recAct)}</div>`:""}
-    ${!S.dimsShow?`<button class="dimsum" data-act="dimsToggle" aria-expanded="false"><span class="dimchips">${dims.map(([k,label])=>`<span class="${k===low?"low":""}">${esc(k==="goal"?"Goal":short(label))} <b>${Number(an.dims[k].score).toFixed(0)}</b></span>`).join("")}</span><span class="small muted">Breakdown ›</span></button>`:`
+    ${!S.dimsShow?`<div class="dimcols" role="list" aria-label="Score breakdown">${dims.map(([k,label])=>{ const v=Number(an.dims[k].score);
+        return `<button class="dcol ${k===low?"low":""}" role="listitem" data-act="dimPeek" data-k="${esc(k)}" aria-label="${esc(k==="goal"?"Your goal":short(label))} ${v.toFixed(1)} out of 10. Show notes"><b>${v%1?v.toFixed(1):v.toFixed(0)}</b><span class="dtrack"><i style="height:${Math.max(8,v*10)}%"></i></span><span class="dl">${esc(k==="goal"?"Goal":short(label))}</span></button>`; }).join("")}</div>`:`
     <div class="dimswrap" role="list">
       <div class="minibars">${dims.map(([k,label,w])=>{ const d=an.dims[k], open=S.dimOpen===k;
         return `<div class="mbwrap ${open?"open":""}" role="listitem"><button class="mb ${k===low?"low":""}" data-act="dimOpen" data-k="${esc(k)}" aria-expanded="${open}"><span class="ml">${esc(k==="goal"?"Your goal":short(label))}</span><span class="mbar"><i style="width:${d.score*10}%"></i></span><span class="mv">${Number(d.score).toFixed(1)}</span><span class="mchev" aria-hidden="true">›</span></button>
@@ -2400,6 +2401,7 @@ const ACT = {
     if(error){ toast("Couldn't remove the post."); return; } if(p) sb.storage.from("posts").remove([p.image_path, ...(p.plugs||[]).map(g=>g.img).filter(Boolean)]);
     S.posts=S.posts.filter(z=>z.id!==t.dataset.id); render(); toast("Post removed"); },
   hear:t=>hear(t.dataset.text,t.dataset.k),
+  dimPeek:t=>{ S.dimsShow=true; S.dimOpen=t.dataset.k; render(); },
   dimsToggle:()=>{ S.dimsShow=!S.dimsShow; if(!S.dimsShow) S.dimOpen=null; render(); },
   itemsEdit:()=>{ S.itemsEdit=!S.itemsEdit; render(); },
   toggleRec:t=>{ S.openRec = S.openRec===t.dataset.id ? null : t.dataset.id; render(); },
