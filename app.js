@@ -642,6 +642,13 @@ async function hear(text,k){
 }
 player.addEventListener("ended",()=>{ if(S.voice&&S.voice.state==="playing"){ S.voice=null; render(); } });
 
+// A playful hello from the stylist before the note: spoken only, never shown. Big scores get the hype lines;
+// everyone else gets a warm one. Picked from the note itself, so one fit always gets the same opener (and its saved clip).
+const OPEN_HYPE=["Love to see it!","Hot dang!","Okay, have you thought about modeling? Because this look is runway ready.","Oh, you ate this.","Stop it, I love this.","Main character energy!","Okay, I see you!","This is a whole moment.","Chef's kiss.","Somebody call a photographer!","Now we're talking!","Obsessed!"];
+const OPEN_WARM=["Love that you showed up today!","Ooh, fun one!","Okay, I like where this is going.","Look at you go!","Good energy today!","Another day, another fit. Love it.","I'm into this.","You've got a great base here.","Nice! Let's make it even better.","Okay, let's talk about this look."];
+function opener(score,note){ const list=score>=7.5?OPEN_HYPE:OPEN_WARM; let h=0; for(const c of note) h=(h*31+c.charCodeAt(0))>>>0; return list[h%list.length]; }
+const spoken=(score,note)=>note?`${opener(score,note)} ${note}`:"";
+
 // Was the stylist's note helpful? A thumbs up or down (and, on a down, an optional reason) saved with the fit.
 const NOTE_WHY=[["generic","Too generic"],["wrong","Not accurate"],["style","Not my style"],["tone","Tone felt off"],["other","Other"]];
 function noteThumbs(fb,act){
@@ -670,8 +677,8 @@ function scoreBlock(an, score, cat, fb, recAct){
   const low=an.low&&an.dims[an.low]?an.low:null;
   const short=l=>({"Proportion & fit":"Proportion","Finishing details":"Details","Occasion fit":"Occasion"})[l]||l;
   return `<div class="scoreRow"><div class="score">${fmtScore(score)}<small>/10</small></div><div class="scoreside"><div class="small muted">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)} · only you see this</div>${badgeChips(an.badges)}</div></div>
-    ${an.nudge||an.praise?`<div class="stylistnote">${an.praise?`<p class="review">${esc(an.praise)}</p>`:""}${an.nudge?`<p class="nudge"><span aria-hidden="true">✨</span> <span><b>One change:</b> ${esc(an.nudge)}</span></p>`:""}</div><div class="noteacts">${hearBtn(`${an.praise||""} ${an.nudge||""}`.trim())}${noteThumbs(fb,recAct)}</div>`
-      :an.review?`<p class="review">${esc(an.review)}</p><div class="noteacts">${hearBtn(an.review)}${noteThumbs(fb,recAct)}</div>`:""}
+    ${an.nudge||an.praise?`<div class="stylistnote">${an.praise?`<p class="review">${esc(an.praise)}</p>`:""}${an.nudge?`<p class="nudge"><span aria-hidden="true">✨</span> <span><b>One change:</b> ${esc(an.nudge)}</span></p>`:""}</div><div class="noteacts">${hearBtn(spoken(score,`${an.praise||""} ${an.nudge||""}`.trim()))}${noteThumbs(fb,recAct)}</div>`
+      :an.review?`<p class="review">${esc(an.review)}</p><div class="noteacts">${hearBtn(spoken(score,an.review))}${noteThumbs(fb,recAct)}</div>`:""}
     ${!S.dimsShow?`<div class="dimcols" role="list" aria-label="Score breakdown">${dims.map(([k,label])=>{ const v=Number(an.dims[k].score);
         return `<button class="dcol ${k===low?"low":""}" role="listitem" data-act="dimPeek" data-k="${esc(k)}" aria-label="${esc(k==="goal"?"Your goal":short(label))} ${v.toFixed(1)} out of 10. Show notes"><b>${v%1?v.toFixed(1):v.toFixed(0)}</b><span class="dtrack"><i style="height:${Math.max(8,v*10)}%"></i></span><span class="dl">${esc(k==="goal"?"Goal":short(label))}</span></button>`; }).join("")}</div>`:`
     <div class="dimswrap" role="list">
