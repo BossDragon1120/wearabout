@@ -820,3 +820,12 @@ button.mb{width:100%;border:0;background:none;font:inherit;color:inherit;text-al
 .stylistnote .review{margin:0}
 .nudge{margin:0;display:flex;gap:8px;align-items:flex-start;background:var(--gold-soft);border-radius:12px;padding:10px 12px;font-size:15px;line-height:1.45}
 .nudge b{color:var(--score-ink)}
+/* Stylist note: hear it, and thumbs up or down */
+.noteacts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.noteacts .hear{margin-top:0}
+.thumbs{display:inline-flex;gap:6px;margin-left:auto}
+.thumb{width:40px;height:40px;border-radius:50%;border:1.5px solid var(--line);background:var(--surface);font-size:17px;cursor:pointer;display:grid;place-items:center}
+.thumb.on{border-color:var(--accent);background:var(--accent-soft)}
+.noteacts .thanks{flex-basis:100%;text-align:right}
+.notewhy{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.notewhy .chip{font-size:13px;padding:6px 10px}

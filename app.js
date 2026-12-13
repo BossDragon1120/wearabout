@@ -642,6 +642,15 @@ async function hear(text,k){
 }
 player.addEventListener("ended",()=>{ if(S.voice&&S.voice.state==="playing"){ S.voice=null; render(); } });
 
+// Was the stylist's note helpful? A thumbs up or down (and, on a down, an optional reason) saved with the fit.
+const NOTE_WHY=[["generic","Too generic"],["wrong","Not accurate"],["style","Not my style"],["tone","Tone felt off"]];
+function noteThumbs(fb,act){
+  const v=fb.note, why=fb.note_why;
+  return `<span class="thumbs" role="group" aria-label="Was the stylist's note helpful?"><button class="thumb ${v==="up"?"on":""}" data-act="${act}" data-kind="note" data-val="up" aria-pressed="${v==="up"}" aria-label="Helpful">👍</button><button class="thumb ${v==="down"?"on":""}" data-act="${act}" data-kind="note" data-val="down" aria-pressed="${v==="down"}" aria-label="Not helpful">👎</button></span>
+    ${v==="up"?`<span class="small muted thanks">Thanks! Your stylist will keep it up.</span>`:""}
+    ${v==="down"?`<div class="notewhy"><span class="small muted">What was off?</span>${NOTE_WHY.map(([k,l])=>`<button class="chip ${why===k?"on":""}" data-act="${act}" data-kind="note_why" data-val="${k}" aria-pressed="${why===k}">${l}</button>`).join("")}</div>`:""}`;
+}
+
 // Score, badges, review, a one-line breakdown that expands, and the two recs.
 function scoreBlock(an, score, cat, fb, recAct){
   const dims=dimsFor(an.goal).filter(([k])=>an.dims[k]);
@@ -651,8 +660,8 @@ function scoreBlock(an, score, cat, fb, recAct){
   const short=l=>({"Proportion & fit":"Proportion","Finishing details":"Details","Occasion fit":"Occasion"})[l]||l;
   return `<div class="scoreRow"><div class="score">${fmtScore(score)}<small>/10</small></div><div class="small muted" style="padding-bottom:6px">${score>=BEST?"⭐ In your Best fits":"Style score for "+esc(cat)}<br>Only you see this.</div></div>
     ${badgeChips(an.badges)}
-    ${an.nudge||an.praise?`<div class="stylistnote">${an.praise?`<p class="review">${esc(an.praise)}</p>`:""}${an.nudge?`<p class="nudge"><span aria-hidden="true">✨</span> <span><b>One change:</b> ${esc(an.nudge)}</span></p>`:""}</div>${hearBtn(`Your style score is ${fmtScore(score)}. ${an.praise||""} ${an.nudge||""}`.trim())}`
-      :an.review?`<p class="review">${esc(an.review)}</p>${hearBtn(`Your style score is ${fmtScore(score)}. ${an.review}`)}`:""}
+    ${an.nudge||an.praise?`<div class="stylistnote">${an.praise?`<p class="review">${esc(an.praise)}</p>`:""}${an.nudge?`<p class="nudge"><span aria-hidden="true">✨</span> <span><b>One change:</b> ${esc(an.nudge)}</span></p>`:""}</div><div class="noteacts">${hearBtn(`Your style score is ${fmtScore(score)}. ${an.praise||""} ${an.nudge||""}`.trim())}${noteThumbs(fb,recAct)}</div>`
+      :an.review?`<p class="review">${esc(an.review)}</p><div class="noteacts">${hearBtn(`Your style score is ${fmtScore(score)}. ${an.review}`)}${noteThumbs(fb,recAct)}</div>`:""}
     <div class="dimswrap" role="list">
       <div class="minibars">${dims.map(([k,label,w])=>{ const d=an.dims[k], open=S.dimOpen===k;
         return `<div class="mbwrap ${open?"open":""}" role="listitem"><button class="mb ${k===low?"low":""}" data-act="dimOpen" data-k="${esc(k)}" aria-expanded="${open}"><span class="ml">${esc(k==="goal"?"Your goal":short(label))}</span><span class="mbar"><i style="width:${d.score*10}%"></i></span><span class="mv">${Number(d.score).toFixed(1)}</span><span class="mchev" aria-hidden="true">›</span></button>
@@ -830,9 +839,12 @@ async function saveIdea(x,kind){
 }
 async function recFeedback(kind,val){
   const x=curFit(); if(!x||!x.analysis) return;
-  const next=(x.rec_fb||{})[kind]===val?null:val; x.rec_fb={...(x.rec_fb||{}),[kind]:next}; render();
+  const next=(x.rec_fb||{})[kind]===val?null:val; x.rec_fb={...(x.rec_fb||{}),[kind]:next};
+  if(kind==="note" && next!=="down") delete x.rec_fb.note_why;
+  render();
   try {
     const r1=await sb.from("fits").update({rec_fb:x.rec_fb}).eq("id",x.id); if(r1.error) throw r1.error;
+    if(kind==="note"||kind==="note_why") return;
     if(next==="up"){
       await saveIdea(x,kind); toast("Added to Recs");
     } else {
@@ -2285,7 +2297,7 @@ const ACT = {
   saveFit:()=>saveFit(false),
   saveShare:()=>saveFit(true),
   recFb:t=>recFeedback(t.dataset.kind,t.dataset.val),
-  flowRecFb:t=>{ const f=S.flow; if(!f) return; const k=t.dataset.kind, v=t.dataset.val; f.recFb={...(f.recFb||{}),[k]:(f.recFb||{})[k]===v?null:v}; render(); },
+  flowRecFb:t=>{ const f=S.flow; if(!f) return; const k=t.dataset.kind, v=t.dataset.val; f.recFb={...(f.recFb||{}),[k]:(f.recFb||{})[k]===v?null:v}; if(k==="note"&&f.recFb.note!=="down") delete f.recFb.note_why; render(); },
   reveal:()=>{ const f=S.flow; if(!f) return; f.step="result"; render(); scrollTo(0,0); },
   backToBackdrop:()=>{ const f=S.flow; if(!f) return; f.step=f.keepBg?"occasion":"style"; render(); scrollTo(0,0); },
   addItem:()=>{ const x=curFit(); x.items=[...(x.items||[]),{label:"",type:"other",brand:null,clear:true}]; S.itemsDirty=true; render(); const ins=document.querySelectorAll("[data-item-i]"); ins[ins.length-1]?.focus(); },
