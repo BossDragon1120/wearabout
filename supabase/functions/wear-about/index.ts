@@ -16,6 +16,10 @@
 //             PHOTOROOM_BG_MODEL (e.g. background-studio-beta-2025-03-17),
 //             STYLE_DAILY_LIMIT (default 60 Claude calls per person per day),
 //             BACKDROP_DAILY_LIMIT (default 40 Photoroom images per person per day).
+//
+// Claude calls: the stylist's instructions are a cached system prompt, and replies use structured outputs
+// (a JSON schema), so they always come back as valid JSON. Each call is logged with its time, tokens and
+// cache use, and saved to the ai_calls table (migration 015_ai_calls.sql).
 
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 
@@ -37,6 +41,7 @@ const DIMS_GOAL: [string, number][] = [["occasion_fit", .25], ["cohesion", .20],
 // The stylist checklist. The AI answers each check yes (1) or no (0); the app turns the checks into scores.
 // Yes/no checks are steadier than asking an AI for a number on a scale, and every "no" points at a concrete fix.
 const RUBRIC = (cat: string, goal: string): Record<string, string[]> => ({
+  // cat is "the occasion" in the cached system prompt; the occasion itself is named in the user message.
   occasion_fit: [
     `The level of dressiness suits ${cat}`,
     `The shoes suit the setting (walkable, weather and venue appropriate)`,
@@ -96,34 +101,70 @@ Reply with only JSON: {"category":"<one category from the list, spelled exactly>
 const closetBlock = (refs: { ref: string; label: string; type: string }[]) => refs.length ? `
 
 The user's closet so far (ref: label [type]):
-${refs.map((r) => `${r.ref}: ${r.label} [${r.type}]`).join("\n")}
-For each item you list, add "match": the ref of the closet piece it is clearly the same garment as (same kind of item, color, material and details), or null if it is new or you are not sure. Only match when you are confident; a wrong match is worse than a duplicate. Never match two items in this outfit to the same ref.` : "";
+${refs.map((r) => `${r.ref}: ${r.label} [${r.type}]`).join("\n")}` : "";
 
-const analyzePrompt = (cat: string, detail: string, goal: string, closet = "", buy = true) => `You are the stylist inside WearAbout, an outfit-logging app. The photo shows the user's outfit. They are dressed for: ${cat}${detail ? ` (${detail})` : ""}.
+// The stylist's instructions are the same for every photo, so they go in a cached system prompt:
+// Claude re-reads them from the cache instead of paying full price for ~2,000 tokens on each scoring.
+// Everything that changes per photo (occasion, details, goal, buy setting, closet) goes in the user message after it.
+const STYLIST_SYSTEM = `You are the stylist inside WearAbout, an outfit-logging app. Each message has a photo of the user's outfit and the occasion they are dressed for.
 
 Rules you must follow:
 1. Never make things up. Name a brand or model only when a visible logo or an unmistakable design makes you confident; otherwise describe the item by color, material and garment type. If you can't tell something, leave it out. A wrong guess is worse than not knowing.
 2. Look only at the clothes, shoes and accessories. The face may be covered on purpose: ignore it and never mention it. Never assess, describe or mention the person's body, shape, size, weight, height, skin, hair, face, age, gender, ethnicity or attractiveness, and don't infer anything about who they are. Never suggest changing the body or hiding part of it. Judge fit only as how the garments themselves are cut and sized (for example "the hem breaks nicely", "sleeves look a touch long").
    Be kind and helpful: frame everything as making a good look even better. Kind does not mean inflated: score honestly.
-3. Help, don't sell. ${buy ? `Always give exactly one purchase idea: the single kind of item that would most improve this outfit for this occasion. Keep it practical and versatile, never a brand you made up.` : `The user has turned off purchase recommendations. Do not suggest buying anything; set "buy" to null.`}
+3. Help, don't sell. Unless the message says purchase ideas are off, give exactly one purchase idea: the single kind of item that would most improve this outfit for this occasion. Keep it practical and versatile, never a brand you made up.
 
-Go through this stylist checklist. For every check answer 1 (yes, clearly true in the photo) or 0 (no, or you can't tell). Judge each check on its own; don't let one strong piece lift every answer. Be fair, not generous: a typical good everyday outfit passes about two thirds of the checks.
-${Object.entries(RUBRIC(cat, goal)).map(([k, list]) => `${k}:\n${list.map((c, i) => `  ${i + 1}. ${c}`).join("\n")}`).join("\n")}
+Go through this stylist checklist ("the occasion" is the one named in the message). For every check answer 1 (yes, clearly true in the photo) or 0 (no, or you can't tell). Judge each check on its own; don't let one strong piece lift every answer. Be fair, not generous: a typical good everyday outfit passes about two thirds of the checks.
+${Object.entries(RUBRIC("the occasion", "")).map(([k, list]) => `${k}:\n${list.map((c, i) => `  ${i + 1}. ${c}`).join("\n")}`).join("\n")}
+If the message gives a style goal, also answer its "goal" checks; otherwise leave "goal" out.
 Answer every check first. The notes come after and must never change a check: don't mark a check 1 just to have nothing to say.
 A perfect dimension (every check 1) is rare and should be obvious from the photo.
 Then for each dimension write a "note" of at most 12 words about the gap to a perfect 10: the one specific change that would turn one of its "0" checks into a "1" (for example "A belt would define the waist and finish it."). Only if every check in that dimension is 1, say in a few words what makes it a 10. Don't explain the score.
 
 "tweak": one change using things they likely already own (styling, tucking, cuffing, swapping a piece, layering, hair). It must turn one of the "0" checks into a "1", preferably in the dimension with the fewest checks passed. "title" at most 8 words, "detail" at most 30 words, "dimension" is that dimension's key.
-${buy ? `"buy": {"item": the kind of item, described specifically without inventing a brand, "why": at most 25 words, "search": a 3-7 word Google search for it}.` : `"buy": null.`}
+"buy": {"item": the kind of item, described specifically without inventing a brand, "why": at most 25 words, "search": a 3-7 word Google search for it}, or null when purchase ideas are off.
 Your stylist's note, which is shown with the score and read aloud in a stylist's voice, so write it the way a warm, candid stylist talks (no emoji, no lists, no score numbers):
 "praise": one specific sentence on what works best in this outfit, at most 20 words.
 "nudge": one sentence with the single change that would lift the score most, at most 22 words. Take it from the dimension with the fewest checks passed: the same gap its note names, said conversationally (for example "Next time, add a belt to define the waist and pull the look together."). If every check passed, give a small finishing idea instead.
-"badges": 0 to 3 badges from this exact list, only when clearly earned (many outfits earn none): ${badgeNames(goal).join(", ")}.${goal ? ` "On goal" means the outfit clearly delivers on "${goal}".` : ""}
-"items": every wardrobe item you can see, excluding jewelry. Each {"label": specific, like "tan suede Chelsea boots", "type": one of ${ITEM_TYPES.join(", ")} (use "jacket" for jackets, blazers, shackets and cardigans worn open; "outerwear" for coats, parkas and puffers; "accessory" for sports bras, swim cover-ups, running belts and waist packs, gloves, socks and hair accessories; "hat", "eyewear" (including sunglasses), "scarf" and "belt" for those), "brand": a string only if you are confident, else null, "clear": true only if the whole piece is plainly visible and you are certain of its type, color and material; false if it is partly hidden (for example shoes under long pants), cropped, blurry, in shadow, or you are unsure, "box": only when "clear" is true, the piece's position as [left, top, right, bottom] fractions of the photo's width and height (0 to 1), drawn tightly around that piece alone; otherwise null}.
-If no outfit is visible, reply {"error":"<short reason>"} instead.${closet}
+"badges": 0 to 3 badges from this exact list, only when clearly earned (many outfits earn none): ${BADGES.join(", ")}. "On goal" only when the message gives a style goal and the outfit clearly delivers on it.
+"items": the wardrobe items you can see, excluding jewelry, at most 8, the most visible first. Each {"label": specific, like "tan suede Chelsea boots", "type": one of ${ITEM_TYPES.join(", ")} (use "jacket" for jackets, blazers, shackets and cardigans worn open; "outerwear" for coats, parkas and puffers; "accessory" for sports bras, swim cover-ups, running belts and waist packs, gloves, socks and hair accessories; "hat", "eyewear" (including sunglasses), "scarf" and "belt" for those), "brand": a string only if you are confident, else null, "clear": true only if the whole piece is plainly visible and you are certain of its type, color and material; false if it is partly hidden (for example shoes under long pants), cropped, blurry, in shadow, or you are unsure, "box": only when "clear" is true, the piece's position as [left, top, right, bottom] fractions of the photo's width and height (0 to 1), drawn tightly around that piece alone; otherwise null}.
+If the message lists the user's closet, give each item "match": the ref of the closet piece it is clearly the same garment as (same kind of item, color, material and details), or null if it is new or you are not sure. Only match when you are confident; a wrong match is worse than a duplicate. Never match two items in this outfit to the same ref.
+If no outfit is visible, set "error" to a short reason and keep everything else minimal.
+Keep every text field within its word limit: short answers are better.`;
 
-Reply with only one JSON object in this shape, and nothing before or after it:
-{"dims":{"occasion_fit":{"checks":[1,1,1,0,1],"note":"..."},"cohesion":{"checks":[1,1,0,1,1],"note":"..."},"proportion":{"checks":[1,0,1,1,1],"note":"..."},"color":{"checks":[1,1,0,1,1],"note":"..."},"details":{"checks":[0,1,1,1,0],"note":"..."}${goal ? ',"goal":{"checks":[1,0,1],"note":"..."}' : ""}},"praise":"...","nudge":"...","badges":[],"tweak":{"title":"...","detail":"...","dimension":"details"},"buy":${buy ? '{"item":"...","why":"...","search":"..."}' : "null"},"items":[{"label":"...","type":"top","brand":null,"clear":true,"box":[0.3,0.2,0.7,0.55]${closet ? ',"match":null' : ""}}]}`;
+const analyzeMessage = (cat: string, detail: string, goal: string, closet = "", buy = true) => `They are dressed for: ${cat}${detail ? ` (${detail})` : ""}.
+${buy ? "Purchase ideas are on." : `Purchase ideas are off: the user turned them off. Do not suggest buying anything; set "buy" to null.`}
+${goal ? `Their style goal: "${goal}". Answer these goal checks too:
+${RUBRIC(cat, goal).goal.map((c, i) => `  ${i + 1}. ${c}`).join("\n")}` : "No style goal: leave out \"goal\"."}${closet}`;
+
+// The exact shape Claude must answer in. With structured outputs the API guarantees valid JSON in this shape,
+// so a stray quote or a sentence after the JSON can no longer break a scoring.
+const DIM_SCHEMA = { type: "object", properties: { checks: { type: "array", items: { type: "integer" } }, note: { type: "string" } }, required: ["checks", "note"], additionalProperties: false };
+const ANALYZE_SCHEMA = {
+  type: "object",
+  properties: {
+    dims: { type: "object", properties: { occasion_fit: DIM_SCHEMA, cohesion: DIM_SCHEMA, proportion: DIM_SCHEMA, color: DIM_SCHEMA, details: DIM_SCHEMA, goal: DIM_SCHEMA },
+      required: ["occasion_fit", "cohesion", "proportion", "color", "details"], additionalProperties: false },
+    praise: { type: "string" },
+    nudge: { type: "string" },
+    badges: { type: "array", items: { type: "string", enum: BADGES } },
+    tweak: { type: "object", properties: { title: { type: "string" }, detail: { type: "string" }, dimension: { type: "string", enum: ["occasion_fit", "cohesion", "proportion", "color", "details", "goal"] } },
+      required: ["title", "detail", "dimension"], additionalProperties: false },
+    buy: { anyOf: [{ type: "object", properties: { item: { type: "string" }, why: { type: "string" }, search: { type: "string" } }, required: ["item", "why", "search"], additionalProperties: false }, { type: "null" }] },
+    items: { type: "array", items: { type: "object", properties: {
+      label: { type: "string" }, type: { type: "string", enum: ITEM_TYPES }, brand: { anyOf: [{ type: "string" }, { type: "null" }] },
+      clear: { type: "boolean" }, box: { anyOf: [{ type: "array", items: { type: "number" } }, { type: "null" }] }, match: { anyOf: [{ type: "string" }, { type: "null" }] },
+    }, required: ["label", "type", "brand", "clear", "box"], additionalProperties: false } },
+    error: { type: "string" },
+  },
+  required: ["dims", "praise", "nudge", "badges", "tweak", "buy", "items"],
+  additionalProperties: false,
+};
+const GUESS_SCHEMA = {
+  type: "object",
+  properties: { category: { type: "string", enum: CATS }, confidence: { type: "string", enum: ["high", "medium", "low"] } },
+  required: ["category", "confidence"], additionalProperties: false,
+};
 
 // The Recs page summary: the themes across someone's recent style notes. Text only, no photos.
 const DIM_NAMES: Record<string, string> = { occasion_fit: "Occasion fit", cohesion: "Cohesion", proportion: "Proportion & fit", color: "Color", details: "Finishing details", goal: "Style goal" };
@@ -197,7 +238,7 @@ function normalize(a: any, goal: string, refMap: Record<string, string> = {}, bu
   const buy = buyOn && b && b.item ? { item: String(b.item).slice(0, 120), why: String(b.why ?? "").slice(0, 220), search: String(b.search ?? b.item).slice(0, 90) } : null;
   // deno-lint-ignore no-explicit-any
   const items = Array.isArray(a.items) ? a.items.filter((i: any) => i && i.label).slice(0, 20).map((i: any) => ({
-    label: String(i.label).slice(0, 80), type: ITEM_TYPES.includes(i.type) ? i.type : "other", brand: i.brand ? String(i.brand).slice(0, 40) : null,
+    label: String(i.label).slice(0, 80), type: ITEM_TYPES.includes(String(i.type).toLowerCase()) ? String(i.type).toLowerCase() : "other", brand: i.brand ? String(i.brand).slice(0, 40) : null,
     clear: i.clear === true,
     box: i.clear === true ? cleanBox(i.box) : null,
     match: refMap[String(i.match ?? "")] ?? null,
@@ -206,15 +247,13 @@ function normalize(a: any, goal: string, refMap: Record<string, string> = {}, bu
   const used = new Set<string>();
   for (const it of items) { if (it.match) { if (used.has(it.match)) it.match = null; else used.add(it.match); } }
   const names = badgeNames(goal);
-  const badges = Array.isArray(a.badges) ? [...new Set(a.badges.map(String).filter((n: string) => names.includes(n)))].slice(0, 3) : [];
+  const badges = Array.isArray(a.badges) ? [...new Set(a.badges.map((n: unknown) => names.find((x) => x.toLowerCase() === String(n).toLowerCase())).filter(Boolean))].slice(0, 3) : [];
   // The stylist's note: one thing that works, then the one change worth making. Older replies had a single "review".
   const praise = String(a.praise ?? "").trim().slice(0, 200), nudge = String(a.nudge ?? "").trim().slice(0, 220);
   const review = praise || nudge ? [praise, nudge].filter(Boolean).join(" ") : String(a.review ?? "").slice(0, 320);
   return { score: round1(total), dims, low, review, praise, nudge, tweak, buy, buyOff: !buyOn, items, badges, goal };
 }
 
-// Every prompt here wants a JSON object back. Asking Claude to answer through a "reply" tool makes the API
-// hand back that object already parsed, so a stray quote or a line of text after it can't break the reply.
 async function callAnthropic(key: string, payload: Record<string, unknown>) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -231,50 +270,61 @@ async function callAnthropic(key: string, payload: Record<string, unknown>) {
   return await res.json();
 }
 
-// Once Claude refuses the "reply" tool, skip it for the rest of this instance's life: no wasted round trip each time.
-let replyToolOk = true;
+// If the API ever refuses structured outputs, ask for plain JSON text for the rest of this instance's life.
+let structuredOk = true;
 
-async function askClaude(key: string, model: string, image: string, prompt: string, maxTokens: number) {
+type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+type ClaudeCall = { text: string; ms: number; usage: Usage; mode: "schema" | "text"; model: string };
+
+// One Claude call. system (optional) is the unchanging instructions, cached for 5 minutes so back-to-back
+// scorings re-read it at a fraction of the price. schema (optional) makes the API return JSON in that exact shape.
+async function askClaude(key: string, model: string, image: string, prompt: string, maxTokens: number,
+  opts: { system?: string; schema?: Record<string, unknown> } = {}): Promise<ClaudeCall> {
   const t0 = Date.now();
-  const messages = [{ role: "user", content: [
+  const msgs = (text: string) => [{ role: "user", content: [
     ...(image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }] : []),
-    { type: "text", text: prompt },
+    { type: "text", text },
   ] }];
-  let data;
-  try {
-    if (!replyToolOk) throw Object.assign(new Error("reply tool off"), { status: 400 });
-    data = await callAnthropic(key, {
-      model, max_tokens: maxTokens, messages,
-      tools: [{ name: "reply", description: "Send your answer: the JSON object the instructions describe.", input_schema: { type: "object", additionalProperties: true } }],
-      tool_choice: { type: "tool", name: "reply" },
-    });
-  } catch (e) {
-    // If this model or account won't take the "reply" tool, ask again for plain JSON text.
-    if ((e as { status?: number }).status !== 400) throw e;
-    if (replyToolOk) console.error("reply tool refused; asking for plain JSON", (e as Error).message);
-    replyToolOk = false;
-    data = await callAnthropic(key, { model, max_tokens: maxTokens, messages });
+  const base: Record<string, unknown> = { model, max_tokens: maxTokens, messages: msgs(prompt),
+    ...(opts.system ? { system: [{ type: "text", text: opts.system, cache_control: { type: "ephemeral" } }] } : {}) };
+  let data, mode: "schema" | "text" = "text";
+  if (opts.schema && structuredOk) {
+    try {
+      data = await callAnthropic(key, { ...base, output_config: { format: { type: "json_schema", schema: opts.schema } } });
+      mode = "schema";
+    } catch (e) {
+      // Only a refusal of the format itself switches to plain text; any other 400 is a real error.
+      if ((e as { status?: number }).status !== 400 || !/output_config|format|schema/i.test((e as Error).message)) throw e;
+      console.error("structured output refused; asking for plain JSON", (e as Error).message);
+      structuredOk = false;
+    }
   }
-  // How long Claude took, and how much it wrote, so slow scoring can be traced in the function's Logs.
-  console.log("claude", model, `${Date.now() - t0}ms`, `in ${data.usage?.input_tokens ?? "?"} out ${data.usage?.output_tokens ?? "?"}`, replyToolOk ? "tool" : "text");
+  if (!data) data = await callAnthropic(key, opts.schema
+    ? { ...base, messages: msgs(prompt + "\n\nReply with only one JSON object, nothing before or after it.") } : base);
+  const ms = Date.now() - t0, u: Usage = data.usage ?? {};
+  // How long Claude took and what it read and wrote, so speed and cost can be compared before and after a change.
+  console.log("claude", model, `${ms}ms`, `in ${u.input_tokens ?? "?"} out ${u.output_tokens ?? "?"}`,
+    `cache read ${u.cache_read_input_tokens ?? 0} write ${u.cache_creation_input_tokens ?? 0}`, mode);
   if (data.stop_reason === "max_tokens") {
     console.error("anthropic reply cut short", model, maxTokens);
-    throw new Error("the review ran long and was cut short");
+    throw Object.assign(new Error("the review ran long and was cut short"), { call: { ms, usage: u, mode, model } });
   }
-  const tool = (data.content ?? []).find((c: { type: string; name?: string }) => c.type === "tool_use" && c.name === "reply");
-  if (tool && tool.input && typeof tool.input === "object") {
-    // Now and then the model wraps its answer in one extra key ({"answer": {...}} or a JSON string): unwrap it.
-    let input = tool.input;
-    const keys = Object.keys(input);
-    if (keys.length === 1) {
-      const v = input[keys[0]];
-      if (v && typeof v === "object" && !Array.isArray(v)) input = v;
-      else if (typeof v === "string" && v.trim().startsWith("{")) { try { input = JSON.parse(v); } catch { /* keep as is */ } }
-    }
-    return JSON.stringify(input);
-  }
-  // Plain text, read by parseJson.
-  return (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+  if (data.stop_reason === "refusal") throw Object.assign(new Error("Claude declined to review this photo"), { call: { ms, usage: u, mode, model } });
+  const text = (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+  return { text, ms, usage: u, mode, model };
+}
+
+// Keep one row per Claude call (time, tokens, cache use, success) so before/after numbers don't depend on how long
+// the function logs are kept. Best effort: never awaited, never fails the request. Needs migration 015_ai_calls.sql.
+// deno-lint-ignore no-explicit-any
+function recordCall(admin: any, uid: string, action: string, c: Partial<ClaudeCall> | undefined, ok: boolean, error = "") {
+  if (!c || c.ms == null) return;
+  const u = c.usage ?? {};
+  admin.from("ai_calls").insert({ user_id: uid, action, model: c.model ?? null, mode: c.mode ?? null, ms: c.ms, ok,
+    input_tokens: u.input_tokens ?? null, output_tokens: u.output_tokens ?? null,
+    cache_read_tokens: u.cache_read_input_tokens ?? 0, cache_write_tokens: u.cache_creation_input_tokens ?? 0,
+    error: error ? error.slice(0, 200) : null })
+    .then(({ error: e }: { error: { message: string } | null }) => { if (e && !/ai_calls/.test(e.message)) console.error("ai_calls", e.message); });
 }
 
 /* ------------------------------------------------------------------ Photoroom: cut-out and backdrops */
@@ -777,7 +827,7 @@ Deno.serve(async (req) => {
     }));
     if (fits.length < 3) { await refund(); return json(400, { error: "Score a few more fits first." }); }
     try {
-      const out = parseJson(await askClaude(apiKey, Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5", "", recapPrompt(fits, DIM_NAMES[String(body.lever)] ?? ""), 700));
+      const out = parseJson((await askClaude(apiKey, Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5", "", recapPrompt(fits, DIM_NAMES[String(body.lever)] ?? ""), 700)).text);
       // deno-lint-ignore no-explicit-any
       const focus = (Array.isArray(out.focus) ? out.focus : []).slice(0, 3).filter((x: any) => x && x.title).map((x: any) => ({
         title: String(x.title).slice(0, 60), tip: String(x.tip ?? "").slice(0, 160), dimension: DIM_NAMES[x.dimension] ? x.dimension : null, count: clamp(Math.round(Number(x.count) || 0), 0, fits.length) }));
@@ -791,11 +841,15 @@ Deno.serve(async (req) => {
 
   const model = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
   const fast = Deno.env.get("CLAUDE_FAST_MODEL") ?? "claude-haiku-5-5";
+  let call: ClaudeCall | undefined;
+  const action = body.action === "guess" ? "guess" : "analyze";
   try {
     if (body.action === "guess") {
-      const out = parseJson(await askClaude(apiKey, fast, body.image, guessPrompt(), 200));
+      call = await askClaude(apiKey, fast, body.image, guessPrompt(), 200, { schema: GUESS_SCHEMA });
+      const out = parseJson(call.text);
       const guessed = CATS.find((c) => c.toLowerCase() === String(out?.category ?? "").toLowerCase()) ?? null;
-      return json(200, { category: guessed, confidence: out?.confidence ?? "low" });
+      recordCall(admin, user.id, action, call, true);
+      return json(200, { category: guessed, confidence: String(out?.confidence ?? "low").toLowerCase() });
     }
     const goal = String(body.goal ?? "").replace(/["\n]/g, " ").trim().slice(0, 40);
     // Short refs (c1, c2...) keep the prompt small; map them back to real ids afterwards.
@@ -807,10 +861,16 @@ Deno.serve(async (req) => {
         return { ref, label: String(c.label).replace(/[\n\r]/g, " ").slice(0, 80), type: ITEM_TYPES.includes(String(c.type)) ? String(c.type) : "other" };
       });
     const buyOn = body.buy !== false;
-    const text = await askClaude(apiKey, model, body.image, analyzePrompt(category, detail, goal, closetBlock(refs), buyOn), 4000);
-    return json(200, normalize(parseJson(text), goal, refMap, buyOn));
+    call = await askClaude(apiKey, model, body.image, analyzeMessage(category, detail, goal, closetBlock(refs), buyOn), 4000,
+      { system: STYLIST_SYSTEM, schema: ANALYZE_SCHEMA });
+    const out = normalize(parseJson(call.text), goal, refMap, buyOn);
+    recordCall(admin, user.id, action, call, true);
+    return json(200, out);
   } catch (e) {
     await refund();
+    // Say what went wrong in the Logs: before, a reply that couldn't be read failed without a trace.
+    console.error(action, "failed", (e as Error).message);
+    recordCall(admin, user.id, action, call ?? (e as { call?: ClaudeCall }).call, false, String((e as Error).message ?? ""));
     const status = (e as { status?: number }).status;
     if (status === 429 || status === 529) return json(503, { error: "Claude is busy. Try again in a minute." });
     const msg = String((e as Error).message ?? "");
