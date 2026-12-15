@@ -304,7 +304,10 @@ async function askClaude(key: string, model: string, image: string, prompt: stri
   const ms = Date.now() - t0, u: Usage = data.usage ?? {};
   // How long Claude took and what it read and wrote, so speed and cost can be compared before and after a change.
   console.log("claude", model, `${ms}ms`, `in ${u.input_tokens ?? "?"} out ${u.output_tokens ?? "?"}`,
-    `cache read ${u.cache_read_input_tokens ?? 0} write ${u.cache_creation_input_tokens ?? 0}`, mode);
+    `cache read ${u.cache_read_input_tokens ?? 0} write ${u.cache_creation_input_tokens ?? 0}`, mode,
+    // What the output tokens were spent on: each content block's type and length, to explain unusually long replies.
+    "blocks", (data.content ?? []).map((c: { type: string; text?: string; thinking?: string }) => `${c.type}:${(c.text ?? c.thinking ?? "").length}ch`).join(","),
+    "stop", data.stop_reason);
   if (data.stop_reason === "max_tokens") {
     console.error("anthropic reply cut short", model, maxTokens);
     throw Object.assign(new Error("the review ran long and was cut short"), { call: { ms, usage: u, mode, model } });
