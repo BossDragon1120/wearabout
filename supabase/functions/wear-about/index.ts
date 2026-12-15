@@ -332,6 +332,61 @@ async function askClaude(key: string, model: string, image: string, prompt: stri
   return { text, ms, usage: u, mode, model };
 }
 
+// Short refs (c1, c2...) keep the prompt small; refMap maps them back to real closet ids afterwards.
+// deno-lint-ignore no-explicit-any
+function closetRefs(closet: any) {
+  const refMap: Record<string, string> = {};
+  const refs = (Array.isArray(closet) ? closet : []).slice(0, 250)
+    // deno-lint-ignore no-explicit-any
+    .filter((c: any) => c && c.id && c.label)
+    // deno-lint-ignore no-explicit-any
+    .map((c: any, i: number) => {
+      const ref = `c${i + 1}`; refMap[ref] = String(c.id);
+      return { ref, label: String(c.label).replace(/[\n\r]/g, " ").slice(0, 80), type: ITEM_TYPES.includes(String(c.type)) ? String(c.type) : "other" };
+    });
+  return { refs, refMap };
+}
+
+// Consistency eval (team only): score the same photo with the same inputs n times and return every run's
+// checklist answers, so we can see how much the score moves when nothing changes. Saved to eval_runs (migration 016).
+// deno-lint-ignore no-explicit-any
+async function evalRepeat(admin: any, uid: string, body: any, apiKey: string) {
+  if (!(await isModerator(admin, uid))) return json(403, { error: "Not allowed." });
+  if (!body.image || body.image.length > 8_000_000) return json(400, { error: "Missing or oversized photo." });
+  const n = clamp(Math.round(Number(body.n) || 5), 2, 8);
+  const category = CATS.includes(String(body.category)) ? String(body.category) : "Casual/Hangout";
+  const detail = String(body.detail ?? "").slice(0, 60);
+  const goal = String(body.goal ?? "").replace(/["\n]/g, " ").trim().slice(0, 40);
+  const buyOn = body.buy !== false;
+  const label = String(body.label ?? "baseline").replace(/[^\w .:-]/g, "").slice(0, 40) || "baseline";
+  const { refs, refMap } = closetRefs(body.closet);
+  const model = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
+  const msg = analyzeMessage(category, detail, goal, closetBlock(refs), buyOn);
+  const group = crypto.randomUUID();
+  const one = async (i: number) => {
+    let call: ClaudeCall | undefined;
+    try {
+      call = await askClaude(apiKey, model, body.image, msg, 4000, { system: STYLIST_SYSTEM, schema: ANALYZE_SCHEMA, noThinking: true });
+      const raw = parseJson(call.text), out = normalize(raw, goal, refMap, buyOn);
+      const keys = Object.keys(RUBRIC(category, goal)).filter((k) => k !== "goal" || goal);
+      const checks = Object.fromEntries(keys.map((k) => [k, (Array.isArray(raw?.dims?.[k]?.checks) ? raw.dims[k].checks : []).slice(0, RUBRIC(category, goal)[k].length).map((x: unknown) => (x === 1 || x === true || x === "1") ? 1 : 0)]));
+      recordCall(admin, uid, "eval", call, true);
+      admin.from("eval_runs").insert({ group_id: group, user_id: uid, fit_id: body.fit_id ?? null, label, run_index: i, score: out.score, checks, ms: call.ms,
+        input_tokens: call.usage.input_tokens ?? null, output_tokens: call.usage.output_tokens ?? null, praise: out.praise ?? null, nudge: out.nudge ?? null })
+        .then(({ error }: { error: { message: string } | null }) => { if (error) console.error("eval_runs", error.message); });
+      return { ok: true, score: out.score, checks, ms: call.ms, praise: out.praise, nudge: out.nudge };
+    } catch (e) {
+      recordCall(admin, uid, "eval", call ?? (e as { call?: ClaudeCall }).call, false, String((e as Error).message ?? ""));
+      return { ok: false, error: String((e as Error).message ?? "failed").slice(0, 120) };
+    }
+  };
+  // The first run alone writes the cache; the rest run side by side and read it.
+  const first = await one(0);
+  const rest = await Promise.all(Array.from({ length: n - 1 }, (_, i) => one(i + 1)));
+  const rub = RUBRIC(category, goal);
+  return json(200, { group, label, category, runs: [first, ...rest], rubric: Object.fromEntries(Object.keys(rub).filter((k) => k !== "goal" || goal).map((k) => [k, rub[k]])) });
+}
+
 // Keep one row per Claude call (time, tokens, cache use, success) so before/after numbers don't depend on how long
 // the function logs are kept. Best effort: never awaited, never fails the request. Needs migration 015_ai_calls.sql.
 // deno-lint-ignore no-explicit-any
@@ -797,6 +852,11 @@ Deno.serve(async (req) => {
     const { data: st, error: stErr } = await admin.from("user_settings").select("ai_consent_at").eq("user_id", user.id).maybeSingle();
     if (!stErr && !(st && st.ai_consent_at)) return json(403, { error: "Please agree to photo analysis first." });
   }
+  if (body.action === "evalRepeat") {
+    const key = Deno.env.get("ANTHROPIC_API_KEY");
+    if (!key) return json(500, { error: "Claude isn't set up yet (missing ANTHROPIC_API_KEY)." });
+    return evalRepeat(admin, user.id, body, key);
+  }
   const isRecap = body.action === "recap";
   if (!isRecap && (!body.image || body.image.length > 8_000_000)) return json(400, { error: "Missing or oversized photo." });
 
@@ -870,14 +930,7 @@ Deno.serve(async (req) => {
       return json(200, { category: guessed, confidence: String(out?.confidence ?? "low").toLowerCase() });
     }
     const goal = String(body.goal ?? "").replace(/["\n]/g, " ").trim().slice(0, 40);
-    // Short refs (c1, c2...) keep the prompt small; map them back to real ids afterwards.
-    const refMap: Record<string, string> = {};
-    const refs = (Array.isArray(body.closet) ? body.closet : []).slice(0, 250)
-      .filter((c) => c && c.id && c.label)
-      .map((c, i) => {
-        const ref = `c${i + 1}`; refMap[ref] = String(c.id);
-        return { ref, label: String(c.label).replace(/[\n\r]/g, " ").slice(0, 80), type: ITEM_TYPES.includes(String(c.type)) ? String(c.type) : "other" };
-      });
+    const { refs, refMap } = closetRefs(body.closet);
     const buyOn = body.buy !== false;
     call = await askClaude(apiKey, model, body.image, analyzeMessage(category, detail, goal, closetBlock(refs), buyOn), 4000,
       { system: STYLIST_SYSTEM, schema: ANALYZE_SCHEMA, noThinking: true });

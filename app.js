@@ -826,6 +826,7 @@ function viewFit(){
   if(x.score!=null && an){
     out+=scoreBlock(an, x.score, x.category, fb, "recFb");
   } else out+=`<div class="note plain">This fit was saved without a score.</div>`;
+  if(S.isMod) out+=evalPanel(x);
   const items=x.items||[];
   if(!S.itemsEdit && !S.itemsDirty) out+=`<div class="stack" style="gap:8px"><div class="row"><h3>In this outfit</h3><span class="spacer"></span><button class="link small" data-act="itemsEdit">Edit</button></div>
     ${items.length?`<div class="itemchips">${items.map(it=>`<span class="ichip ${S.closetReady&&it.item_id===null&&it.label?"new":""}">${esc(it.label)}</span>`).join("")}</div>`:`<p class="small muted" style="margin:0">No items listed. Tap Edit to add them.</p>`}</div>`;
@@ -840,6 +841,53 @@ function viewFit(){
     ${S.confirmDel?`<div class="confirm"><span class="small" style="flex:1;min-width:160px">Delete this fit for good? It also leaves your streak history.</span><button class="btn sm" data-act="cancelDelete">Keep</button><button class="btn sm primary" data-act="confirmDelete">Delete</button></div>`:""}
   </div>`;
   return out;
+}
+/* --- consistency eval (team only): score this photo 5 times with identical inputs and see what moves --- */
+const EVAL_DIMS={occasion_fit:"Occasion fit",cohesion:"Cohesion",proportion:"Proportion",color:"Color",details:"Details",goal:"Goal"};
+function evalStats(r){
+  const ok=r.runs.filter(x=>x.ok), n=ok.length, scores=ok.map(x=>x.score);
+  if(!n) return {n};
+  const mean=scores.reduce((a,b)=>a+b,0)/n, sd=Math.sqrt(scores.reduce((a,b)=>a+(b-mean)**2,0)/n);
+  const flaky=[]; let total=0, same=0;
+  for(const [k,list] of Object.entries(r.rubric)) list.forEach((text,i)=>{
+    const yes=ok.filter(x=>(x.checks[k]||[])[i]===1).length; total++;
+    if(yes===0||yes===n) same++; else flaky.push({dim:EVAL_DIMS[k]||k,text,yes});
+  });
+  return {n, scores, min:Math.min(...scores), max:Math.max(...scores), mean, sd, total, same, flaky};
+}
+function evalPanel(x){
+  const st=(S.evals||{})[x.id]||{};
+  let h=`<div class="evalbox"><div class="row"><b>🧪 Consistency test</b><span class="spacer"></span><span class="small muted">Team only</span></div>
+    <p class="small muted" style="margin:4px 0 10px">Scores this photo ${st.n||5} times with the same occasion, closet and settings, to see how much the score moves when nothing changes.</p>`;
+  if(st.busy) h+=`<p class="small">Scoring ${st.n||5} times… about 20 seconds.</p>`;
+  else h+=`<button class="btn sm" data-act="evalRun">${st.res?"Run again":"Run 5 scorings"}</button>`;
+  if(st.err) h+=`<p class="small" style="color:var(--bad,#c0392b)">${esc(st.err)}</p>`;
+  if(st.res){
+    const s=evalStats(st.res), fails=st.res.runs.filter(r=>!r.ok).length;
+    if(!s.n) h+=`<p class="small">Every run failed: ${esc(st.res.runs[0].error||"")}</p>`;
+    else h+=`<div class="evalres">
+      <div class="evalnums"><div><b>${s.min.toFixed(1)}–${s.max.toFixed(1)}</b><span>score range over ${s.n} runs${x.score!=null?` (saved: ${Number(x.score).toFixed(1)})`:""}</span></div>
+      <div><b>±${s.sd.toFixed(2)}</b><span>typical wobble (standard deviation)</span></div>
+      <div><b>${s.same}/${s.total}</b><span>checks answered the same every run</span></div></div>
+      <p class="small" style="margin:8px 0 4px"><b>Scores:</b> ${s.scores.map(v=>v.toFixed(1)).join(" · ")}${fails?` · ${fails} failed`:""}</p>
+      ${s.flaky.length?`<p class="small" style="margin:8px 0 4px"><b>Checks that flipped</b></p><ul class="evalflaky">${s.flaky.map(f=>`<li><span class="small muted">${esc(f.dim)}</span> ${esc(f.text)} <b class="small">${f.yes} of ${s.n} said yes</b></li>`).join("")}</ul>`:`<p class="small">Every check got the same answer in every run.</p>`}
+    </div>`;
+  }
+  return h+`</div>`;
+}
+async function evalRun(){
+  const x=curFit(); if(!x||S.isMod!==true) return;
+  S.evals=S.evals||{}; const st=S.evals[x.id]={busy:true,n:5}; render();
+  try {
+    // Rebuild exactly what the app sends when scoring: the original photo, faces covered on the phone, 1280px JPEG.
+    const { data: blob, error } = await sb.storage.from("fits").download(x.orig_path||x.image_path); if(error) throw error;
+    const img=await blobImage(blob), canvas=scaled(img,1600);
+    let faces=[]; try { faces=await findFaces(canvas); } catch(e){ console.warn("faces",e.message); }
+    const safe=faces.length?maskFaces(canvas,faces,1600):canvas;
+    const image=await base64(await toBlob(scaled(safe,1280),"image/jpeg",.85));
+    st.res=await callFn("wear-about",{action:"evalRepeat", n:5, image, category:x.category, detail:x.detail||"", goal:S.goal||"", closet:closetForAI(), buy:S.buyRecs, fit_id:x.id, label:"baseline"});
+  } catch(e){ st.err=e.message||"The test didn't finish."; }
+  st.busy=false; render();
 }
 function recCard(kind,label,title,detail,state,act="recFb"){
   return `<div class="rec"><span class="kind">${label}</span><b>${esc(title)}</b>${detail?`<p class="small muted">${esc(detail)}</p>`:""}
@@ -2342,6 +2390,7 @@ const ACT = {
   cancelShare:()=>{ S.share=null; S.view=S.shareBack||"fit"; S.shareBack=null; render(); scrollTo(0,0); if(S.savedMsg){ toast(S.savedMsg); S.savedMsg=null; } },
   postShare:()=>postShare(),
   deleteFit:()=>{ S.confirmDel=true; render(); },
+  evalRun:()=>evalRun(),
   cancelDelete:()=>{ S.confirmDel=false; render(); },
   confirmDelete:async()=>{ const x=curFit(); if(!x) return;
     const { error } = await sb.from("fits").delete().eq("id",x.id);
