@@ -272,6 +272,10 @@ async function callAnthropic(key: string, payload: Record<string, unknown>) {
 
 // If the API ever refuses structured outputs, ask for plain JSON text for the rest of this instance's life.
 let structuredOk = true;
+// Sonnet 5.5 thinks before answering by default (adaptive thinking), and decides per request whether to:
+// on most scorings that added ~2,000 hidden tokens and ~15 seconds. "between_tools" is its setting for no
+// up-front thinking. If a model refuses it, stop asking for the rest of this instance's life.
+let noThinkOk = true;
 
 type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
 type ClaudeCall = { text: string; ms: number; usage: Usage; mode: "schema" | "text"; model: string };
@@ -279,18 +283,29 @@ type ClaudeCall = { text: string; ms: number; usage: Usage; mode: "schema" | "te
 // One Claude call. system (optional) is the unchanging instructions, cached for 5 minutes so back-to-back
 // scorings re-read it at a fraction of the price. schema (optional) makes the API return JSON in that exact shape.
 async function askClaude(key: string, model: string, image: string, prompt: string, maxTokens: number,
-  opts: { system?: string; schema?: Record<string, unknown> } = {}): Promise<ClaudeCall> {
+  opts: { system?: string; schema?: Record<string, unknown>; noThinking?: boolean } = {}): Promise<ClaudeCall> {
   const t0 = Date.now();
   const msgs = (text: string) => [{ role: "user", content: [
     ...(image ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } }] : []),
     { type: "text", text },
   ] }];
   const base: Record<string, unknown> = { model, max_tokens: maxTokens, messages: msgs(prompt),
-    ...(opts.system ? { system: [{ type: "text", text: opts.system, cache_control: { type: "ephemeral" } }] } : {}) };
+    ...(opts.system ? { system: [{ type: "text", text: opts.system, cache_control: { type: "ephemeral" } }] } : {}),
+    ...(opts.noThinking && noThinkOk ? { thinking: { type: "between_tools" } } : {}) };
   let data, mode: "schema" | "text" = "text";
+  // A refused thinking setting: drop it and carry on, rather than failing the scoring.
+  const send = async (payload: Record<string, unknown>) => {
+    try { return await callAnthropic(key, payload); } catch (e) {
+      if (!payload.thinking || (e as { status?: number }).status !== 400 || !/thinking/i.test((e as Error).message)) throw e;
+      console.error("thinking setting refused; using the model's default", (e as Error).message);
+      noThinkOk = false;
+      const { thinking: _t, ...rest } = payload;
+      return await callAnthropic(key, rest);
+    }
+  };
   if (opts.schema && structuredOk) {
     try {
-      data = await callAnthropic(key, { ...base, output_config: { format: { type: "json_schema", schema: opts.schema } } });
+      data = await send({ ...base, output_config: { format: { type: "json_schema", schema: opts.schema } } });
       mode = "schema";
     } catch (e) {
       // Only a refusal of the format itself switches to plain text; any other 400 is a real error.
@@ -299,7 +314,7 @@ async function askClaude(key: string, model: string, image: string, prompt: stri
       structuredOk = false;
     }
   }
-  if (!data) data = await callAnthropic(key, opts.schema
+  if (!data) data = await send(opts.schema
     ? { ...base, messages: msgs(prompt + "\n\nReply with only one JSON object, nothing before or after it.") } : base);
   const ms = Date.now() - t0, u: Usage = data.usage ?? {};
   // How long Claude took and what it read and wrote, so speed and cost can be compared before and after a change.
@@ -865,7 +880,7 @@ Deno.serve(async (req) => {
       });
     const buyOn = body.buy !== false;
     call = await askClaude(apiKey, model, body.image, analyzeMessage(category, detail, goal, closetBlock(refs), buyOn), 4000,
-      { system: STYLIST_SYSTEM, schema: ANALYZE_SCHEMA });
+      { system: STYLIST_SYSTEM, schema: ANALYZE_SCHEMA, noThinking: true });
     const out = normalize(parseJson(call.text), goal, refMap, buyOn);
     recordCall(admin, user.id, action, call, true);
     return json(200, out);
