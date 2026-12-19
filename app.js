@@ -859,10 +859,10 @@ function evalPanel(x){
   const st=(S.evals||{})[x.id]||{};
   let h=`<div class="evalbox"><div class="row"><b>🧪 Consistency test</b><span class="spacer"></span><span class="small muted">Team only</span></div>
     <p class="small muted" style="margin:4px 0 10px">Scores this photo ${st.n||5} times with the same occasion, closet and settings, to see how much the score moves when nothing changes.</p>`;
-  if(st.busy) h+=`<p class="small">Scoring ${st.n||5} times… about 20 seconds.</p>`;
+  if(st.busy) h+=`<p class="small">${esc(st.stage||"Starting…")} <span class="muted">${Math.round((Date.now()-st.t0)/1000)}s</span></p>`;
   else h+=`<button class="btn sm" data-act="evalRun">${st.res?"Run again":"Run 5 scorings"}</button>`;
   if(st.err) h+=`<p class="small" style="color:var(--bad,#c0392b)">${esc(st.err)}</p>`;
-  if(st.res){
+  if(st.res){ try {
     const s=evalStats(st.res), fails=st.res.runs.filter(r=>!r.ok).length;
     if(!s.n) h+=`<p class="small">Every run failed: ${esc(st.res.runs[0].error||"")}</p>`;
     else h+=`<div class="evalres">
@@ -872,22 +872,32 @@ function evalPanel(x){
       <p class="small" style="margin:8px 0 4px"><b>Scores:</b> ${s.scores.map(v=>v.toFixed(1)).join(" · ")}${fails?` · ${fails} failed`:""}</p>
       ${s.flaky.length?`<p class="small" style="margin:8px 0 4px"><b>Checks that flipped</b></p><ul class="evalflaky">${s.flaky.map(f=>`<li><span class="small muted">${esc(f.dim)}</span> ${esc(f.text)} <b class="small">${f.yes} of ${s.n} said yes</b></li>`).join("")}</ul>`:`<p class="small">Every check got the same answer in every run.</p>`}
     </div>`;
-  }
+  } catch(e){ console.error("eval panel",e); h+=`<p class="small">The results came back in a shape the app couldn't read.</p>`; } }
   return h+`</div>`;
 }
+// Give up on a step that hangs, with a message that says which step it was.
+const within=(ms,p,msg)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(msg)),ms))]);
 async function evalRun(){
   const x=curFit(); if(!x||S.isMod!==true) return;
-  S.evals=S.evals||{}; const st=S.evals[x.id]={busy:true,n:5}; render();
+  S.evals=S.evals||{}; const st=S.evals[x.id]={busy:true,n:5,t0:Date.now(),stage:"Getting your original photo…"};
+  // Tick the elapsed time so a slow test looks alive, not frozen.
+  const tick=setInterval(()=>{ if(S.view==="fit"&&S.fitId===x.id) render(); },1000); render();
   try {
     // Rebuild exactly what the app sends when scoring: the original photo, faces covered on the phone, 1280px JPEG.
-    const { data: blob, error } = await sb.storage.from("fits").download(x.orig_path||x.image_path); if(error) throw error;
+    const { data: blob, error } = await within(30000, sb.storage.from("fits").download(x.orig_path||x.image_path), "Couldn't download the original photo."); if(error) throw error;
+    st.stage="Covering faces on your phone…";
     const img=await blobImage(blob), canvas=scaled(img,1600);
-    let faces=[]; try { faces=await findFaces(canvas); } catch(e){ console.warn("faces",e.message); }
+    // Same rule as scoring: cover any face found. If the face check itself fails, send nothing.
+    let faces; try { faces=await within(20000, findFaces(canvas), "face check timed out"); } catch(e){ console.warn("faces",e.message); st.err="The face check on your phone didn't finish, so the photo wasn't sent. Try again."; throw null; }
     const safe=faces.length?maskFaces(canvas,faces,1600):canvas;
     const image=await base64(await toBlob(scaled(safe,1280),"image/jpeg",.85));
-    st.res=await callFn("wear-about",{action:"evalRepeat", n:5, image, category:x.category, detail:x.detail||"", goal:S.goal||"", closet:closetForAI(), buy:S.buyRecs, fit_id:x.id, label:"baseline"});
-  } catch(e){ st.err=e.message||"The test didn't finish."; }
-  st.busy=false; render();
+    st.stage="Scoring 5 times on the server (usually 15–30s)…";
+    const res=await within(150000, callFn("wear-about",{action:"evalRepeat", n:5, image, category:x.category, detail:x.detail||"", goal:S.goal||"", closet:closetForAI(), buy:S.buyRecs, fit_id:x.id, label:"baseline"}), "The server took over 2½ minutes. Check the wear-about Logs for “eval” lines.");
+    // An older deployed function doesn't know this test and scores the photo once instead.
+    if(!res || !Array.isArray(res.runs)) throw new Error("The server doesn't have the consistency test yet: deploy the latest wear-about function, then try again.");
+    st.res=res;
+  } catch(e){ if(e) st.err=e.message||"The test didn't finish."; }
+  clearInterval(tick); st.busy=false; render();
 }
 function recCard(kind,label,title,detail,state,act="recFb"){
   return `<div class="rec"><span class="kind">${label}</span><b>${esc(title)}</b>${detail?`<p class="small muted">${esc(detail)}</p>`:""}
